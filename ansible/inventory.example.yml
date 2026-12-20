@@ -1,0 +1,8 @@
+---
+all:
+  children:
+    home_control:
+      hosts:
+        home-control:
+          ansible_host: home-control.example.internal
+          ansible_user: deploy

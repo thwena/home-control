@@ -1,0 +1,206 @@
+---
+- name: Deploy Home Control
+  hosts: home_control
+  become: true
+
+  vars:
+    home_control_effective_root: "{{ home_control_root | default('/opt/home-control') }}"
+    home_control_effective_port: "{{ home_control_port | default(8080) }}"
+    home_control_effective_bind: "{{ home_control_bind | default('127.0.0.1') }}"
+    home_control_effective_origin: "{{ home_control_origin | default('http://localhost:8080') }}"
+    home_control_effective_demo: "{{ home_control_demo | default(false) }}"
+    home_control_effective_config_file: "{{ home_control_config_file | default(playbook_dir ~ '/../config.example.json') }}"
+    home_control_source_files:
+      - Dockerfile
+      - package.json
+      - server.mjs
+      - config.example.json
+      - public/app.js
+      - public/index.html
+      - public/style.css
+    home_control_environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      HOME_CONTROL_CONFIG: "/app/config.json"
+      HOME_CONTROL_ORIGIN: "{{ home_control_effective_origin }}"
+      HOME_CONTROL_DEMO: "{{ '1' if home_control_effective_demo | bool else '0' }}"
+      HOME_CONTROL_PIN: "{{ home_control_pin | default('') | string }}"
+      HA_URL: "{{ home_control_ha_url | default('') }}"
+      HA_TOKEN: "{{ home_control_ha_token | default('') }}"
+      MEALIE_URL: "{{ home_control_mealie_url | default('') }}"
+      MEALIE_TOKEN: "{{ home_control_mealie_token | default('') }}"
+
+  pre_tasks:
+    - name: Check deployment settings
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+          - home_control_effective_port | int >= 1
+          - home_control_effective_port | int <= 65535
+          - home_control_effective_origin is match('^https?://[^/]+$')
+          - (home_control_mealie_url is defined) == (home_control_mealie_token is defined)
+          - home_control_effective_demo | bool or home_control_ha_url | default('') | length > 0
+          - home_control_effective_demo | bool or home_control_ha_token | default('') | length > 0
+        fail_msg: Set the browser origin and Home Assistant credentials for a live Debian deployment.
+      no_log: true
+
+    - name: Parse and check room configuration
+      ansible.builtin.set_fact:
+        home_control_rooms: "{{ lookup('ansible.builtin.file', home_control_effective_config_file) | from_json }}"
+
+    - name: Check that the room configuration contains rooms
+      ansible.builtin.assert:
+        that: home_control_rooms.rooms | default([]) | length > 0
+
+    - name: Calculate image revision from application sources
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          for source in {{ home_control_source_files | map('quote') | join(' ') }}; do
+            sha256sum "$source"
+          done
+        chdir: "{{ playbook_dir }}/.."
+      delegate_to: localhost
+      become: false
+      register: home_control_sources
+      changed_when: false
+      check_mode: false
+
+    - name: Set image tag
+      ansible.builtin.set_fact:
+        home_control_image: "home-control:{{ (home_control_sources.stdout | hash('sha256'))[:20] }}"
+
+  tasks:
+    - name: Install Docker
+      ansible.builtin.apt:
+        name: docker.io
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Start Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Create application directories
+      ansible.builtin.file:
+        path: "{{ home_control_effective_root }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - build
+        - build/public
+
+    - name: Copy application sources
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../{{ item }}"
+        dest: "{{ home_control_effective_root }}/build/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ home_control_source_files }}"
+
+    - name: Check whether this application image exists
+      ansible.builtin.command:
+        argv: [docker, image, inspect, "{{ home_control_image }}"]
+      register: home_control_image_check
+      changed_when: false
+      failed_when: home_control_image_check.rc not in [0, 1]
+
+    - name: Build application image when sources change
+      ansible.builtin.command:
+        argv: [docker, build, --pull, --tag, "{{ home_control_image }}", "{{ home_control_effective_root }}/build"]
+      environment:
+        DOCKER_BUILDKIT: "0"
+      when: home_control_image_check.rc == 1
+
+    - name: Stage room configuration for validation
+      ansible.builtin.copy:
+        content: "{{ home_control_rooms | to_nice_json }}\n"
+        dest: "{{ home_control_effective_root }}/config.candidate.json"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Validate configuration in the application image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --network=none
+          - --mount
+          - "type=bind,src={{ home_control_effective_root }}/config.candidate.json,dst=/app/config.json,readonly"
+          - --env
+          - HOME_CONTROL_ORIGIN
+          - --env
+          - HOME_CONTROL_DEMO
+          - --env
+          - HOME_CONTROL_PIN
+          - --env
+          - HA_URL
+          - --env
+          - HA_TOKEN
+          - --env
+          - MEALIE_URL
+          - --env
+          - MEALIE_TOKEN
+          - "{{ home_control_image }}"
+          - node
+          - --input-type=module
+          - -e
+          - "import {readFileSync} from 'node:fs'; import {createApp} from './server.mjs'; createApp(JSON.parse(readFileSync('/app/config.json', 'utf8')));"
+      environment: "{{ home_control_environment }}"
+      changed_when: false
+      no_log: true
+      register: home_control_validation
+      ignore_errors: true
+
+    - name: Require valid application configuration
+      ansible.builtin.assert:
+        that: home_control_validation is succeeded
+        fail_msg: Home Control rejected the configuration. Check room IDs, entity IDs, allowed service names, upstream URLs and the PIN for protected controls.
+
+    - name: Install validated room configuration
+      ansible.builtin.copy:
+        content: "{{ home_control_rooms | to_nice_json }}\n"
+        dest: "{{ home_control_effective_root }}/config.json"
+        owner: root
+        group: root
+        mode: "0644"
+      register: home_control_config
+
+    - name: Start Home Control
+      community.docker.docker_container:
+        name: home-control
+        image: "{{ home_control_image }}"
+        state: started
+        restart_policy: unless-stopped
+        recreate: "{{ home_control_config.changed }}"
+        published_ports:
+          - "{{ home_control_effective_bind }}:{{ home_control_effective_port }}:8080"
+        env: "{{ home_control_environment }}"
+        volumes:
+          - "{{ home_control_effective_root }}/config.json:/app/config.json:ro"
+        read_only: true
+        cap_drop:
+          - ALL
+        security_opts:
+          - "no-new-privileges:true"
+      no_log: true
+
+    - name: Verify server and room configuration
+      ansible.builtin.uri:
+        url: "http://{{ '127.0.0.1' if home_control_effective_bind == '0.0.0.0' else home_control_effective_bind }}:{{ home_control_effective_port }}/api/rooms"
+        return_content: true
+        use_proxy: false
+        status_code: 200
+      register: home_control_http
+      until: home_control_http.status == 200 and (home_control_http.json.rooms | length > 0)
+      retries: 10
+      delay: 2
+

@@ -1,0 +1,13 @@
+---
+home_control_origin: "https://home-control.example.internal"
+home_control_bind: "127.0.0.1"
+home_control_port: 8080
+home_control_demo: false
+
+# Path on the Ansible controller.
+home_control_config_file: "{{ playbook_dir }}/../config.json"
+
+home_control_ha_url: "https://home-assistant.example.internal"
+
+# Define home_control_ha_token and home_control_pin in an encrypted vars file.
+# Optionally set home_control_mealie_url here and home_control_mealie_token in Vault.

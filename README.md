@@ -41,3 +41,31 @@ The landing controls are accessible to anyone who can reach the service. Place i
 Set a card's `private` field to protect it, an action's `private` field to protect that action, or `confirm` to require confirmation. Rooms and cards are edited on the VM and loaded at startup. Home Assistant state is refreshed every three seconds while the dashboard is visible. `GET /healthz` checks whether the server is running.
 
 Run `node --test` to verify the demo and mock integration flows.
+
+## Deploy the Debian VM with Ansible
+
+From the project checkout on your Ansible controller, copy the sample files:
+
+```sh
+cp ansible/inventory.example.yml ansible/inventory.yml
+cp ansible/vars.example.yml ansible/vars.yml
+cp config.example.json config.json
+ansible-galaxy collection install -r ansible/requirements.yml
+ansible-vault create ansible/vault.yml
+```
+
+Set the VM address and SSH user in the inventory. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_ha_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
+
+```sh
+ansible-playbook -i ansible/inventory.yml ansible/deploy.yml \
+  -e @ansible/vars.yml -e @ansible/vault.yml --ask-vault-pass
+```
+
+The playbook installs Docker, builds the checked-out version, validates the room configuration before applying it, starts the container, and checks the room API. Re-running it reuses the existing image when sources are unchanged. Leave the loopback bind for a proxy running on the VM. For a proxy on another host, set `home_control_bind` to the VM's internal IPv4 address and allow the proxy to reach that port in your firewall. Use `--ask-become-pass` if sudo requires a password.
+
+## What Home Control can do in Home Assistant
+
+The room file is the application allowlist. It declares the entities Home Control can read and the exact actions it can send. Each action has a fixed target and service. A browser cannot supply a target or choose a different service. Use HA scripts for multi-step operations such as waking the PC or operating Home Display, and expose only the scripts each room needs.
+
+Home Assistant still grants the server token its account's permissions. The room allowlist limits requests made through Home Control. To enforce a narrower boundary in Home Assistant itself, use the separate integration as a broker with its own per-entity and per-action allowlist, and remove the general HA token from Home Control once the broker is available.
+
