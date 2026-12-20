@@ -1,0 +1,154 @@
+{
+  "rooms": [
+    {
+      "id": "office",
+      "name": "Office",
+      "cards": [
+        {
+          "label": "Room lighting",
+          "kind": "light",
+          "entity": "light.office",
+          "actions": [
+            {
+              "id": "lights-on",
+              "label": "On",
+              "service": "light.turn_on",
+              "demoState": "on"
+            },
+            {
+              "id": "lights-off",
+              "label": "Off",
+              "service": "light.turn_off",
+              "demoState": "off"
+            }
+          ]
+        },
+        {
+          "label": "Garage door",
+          "kind": "access",
+          "entity": "cover.garage",
+          "actions": [
+            {
+              "id": "garage-open",
+              "label": "Open",
+              "service": "cover.open_cover",
+              "demoState": "open"
+            },
+            {
+              "id": "garage-close",
+              "label": "Close",
+              "service": "cover.close_cover",
+              "demoState": "closed"
+            }
+          ]
+        },
+        {
+          "label": "Front door",
+          "kind": "access",
+          "entity": "lock.front_door",
+          "actions": [
+            {
+              "id": "door-lock",
+              "label": "Lock",
+              "service": "lock.lock",
+              "demoState": "locked"
+            },
+            {
+              "id": "door-unlock",
+              "label": "Unlock",
+              "service": "lock.unlock",
+              "demoState": "unlocked"
+            }
+          ]
+        },
+        {
+          "label": "Desktop PC",
+          "kind": "power",
+          "actions": [
+            {
+              "id": "pc-wake",
+              "label": "Wake PC",
+              "service": "script.turn_on",
+              "target": "script.wake_office_pc"
+            }
+          ],
+          "private": true
+        },
+        {
+          "label": "Home Display",
+          "kind": "display",
+          "actions": [
+            {
+              "id": "display-unlock",
+              "label": "Unlock display",
+              "service": "script.turn_on",
+              "target": "script.unlock_home_display"
+            },
+            {
+              "id": "display-lock",
+              "label": "Lock display",
+              "service": "script.turn_on",
+              "target": "script.lock_home_display"
+            }
+          ],
+          "private": true
+        }
+      ]
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "recipes": true,
+      "cards": [
+        {
+          "label": "Room lighting",
+          "kind": "light",
+          "entity": "light.kitchen",
+          "actions": [
+            {
+              "id": "lights-on",
+              "label": "On",
+              "service": "light.turn_on",
+              "demoState": "on"
+            },
+            {
+              "id": "lights-off",
+              "label": "Off",
+              "service": "light.turn_off",
+              "demoState": "off"
+            }
+          ]
+        },
+        {
+          "label": "Kitchen audio",
+          "kind": "audio",
+          "entity": "media_player.kitchen",
+          "actions": [
+            {
+              "id": "play",
+              "label": "Play",
+              "service": "media_player.media_play",
+              "demoState": "playing"
+            },
+            {
+              "id": "pause",
+              "label": "Pause",
+              "service": "media_player.media_pause",
+              "demoState": "paused"
+            },
+            {
+              "id": "quieter",
+              "label": "Volume down",
+              "service": "media_player.volume_down"
+            },
+            {
+              "id": "louder",
+              "label": "Volume up",
+              "service": "media_player.volume_up"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
