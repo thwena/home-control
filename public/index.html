@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#162a22">
+  <title>Home Control</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><div class="shell header-content">
+    <a class="brand" href="/">Home Control</a>
+    <nav id="rooms" aria-label="Rooms"></nav>
+  </div></header>
+  <main class="shell">
+    <div class="room-heading">
+      <div><p id="demo" class="demo" hidden>Demo mode</p><h1 id="title">Home Control</h1></div>
+      <button id="access" class="secondary" hidden>Protected controls</button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <section id="cards" class="grid" aria-label="Room controls"></section>
+    <section id="recipes" class="recipes" hidden>
+      <h2>Recipes</h2>
+      <form id="recipe-search">
+        <label for="query" class="sr-only">Search recipes</label>
+        <input id="query" type="search" placeholder="Search recipes" maxlength="100">
+        <button>Search</button>
+      </form>
+      <div id="recipe-results"></div>
+    </section>
+  </main>
+  <dialog id="pin-dialog">
+    <form id="pin-form">
+      <h2>Protected controls</h2>
+      <label for="pin">Room PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,12}" maxlength="12" required>
+      <p id="pin-error" role="alert" hidden></p>
+      <div class="buttons"><button type="button" id="pin-cancel" class="secondary">Cancel</button><button>Unlock</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,5 @@
+.env
+config.json
+.git
+node_modules
+*.test.mjs
