@@ -48,14 +48,13 @@ Run `node --test` to verify the demo and mock integration flows.
 From the project checkout on your Ansible controller, copy the sample files:
 
 ```sh
-cp ansible/inventory.example.yml ansible/inventory.yml
 cp ansible/vars.example.yml ansible/vars.yml
 cp config.example.json config.json
 ansible-galaxy collection install -r ansible/requirements.yml
 ansible-vault create ansible/vault.yml
 ```
 
-Set the VM address and SSH user in the inventory. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_ha_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
+The tracked inventory contains the Home Control VM entry. For a different VM, copy the sample to a separate inventory file and pass that file with `-i`. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_ha_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
 
 ```sh
 ansible-playbook -i ansible/inventory.yml ansible/deploy.yml \

@@ -1,0 +1,8 @@
+---
+all:
+  children:
+    home_control:
+      hosts:
+        home-control:
+          ansible_host: 172.16.3.51
+          ansible_user: control
