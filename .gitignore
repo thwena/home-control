@@ -2,6 +2,5 @@
 config.json
 node_modules/
 devices.sqlite*
-ansible/inventory.yml
 ansible/vars.yml
 ansible/vault.yml
