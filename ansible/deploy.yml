@@ -14,6 +14,7 @@
       - Dockerfile
       - package.json
       - server.mjs
+      - devices.mjs
       - config.example.json
       - public/app.js
       - public/index.html
@@ -94,6 +95,14 @@
       loop:
         - build
         - build/public
+
+    - name: Create persistent enrollment directory
+      ansible.builtin.file:
+        path: "{{ home_control_effective_root }}/data"
+        state: directory
+        owner: "1000"
+        group: "1000"
+        mode: "0700"
 
     - name: Copy application sources
       ansible.builtin.copy:
@@ -186,6 +195,7 @@
         env: "{{ home_control_environment }}"
         volumes:
           - "{{ home_control_effective_root }}/config.json:/app/config.json:ro"
+          - "{{ home_control_effective_root }}/data:/data"
         read_only: true
         cap_drop:
           - ALL
@@ -193,14 +203,14 @@
           - "no-new-privileges:true"
       no_log: true
 
-    - name: Verify server and room configuration
+    - name: Verify server health
       ansible.builtin.uri:
-        url: "http://{{ '127.0.0.1' if home_control_effective_bind == '0.0.0.0' else home_control_effective_bind }}:{{ home_control_effective_port }}/api/rooms"
+        url: "http://{{ '127.0.0.1' if home_control_effective_bind == '0.0.0.0' else home_control_effective_bind }}:{{ home_control_effective_port }}/healthz"
         return_content: true
         use_proxy: false
         status_code: 200
       register: home_control_http
-      until: home_control_http.status == 200 and (home_control_http.json.rooms | length > 0)
+      until: home_control_http.status == 200 and home_control_http.json.status == 'ok'
       retries: 10
       delay: 2
 

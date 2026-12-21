@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { deviceLifetime, openDevices } from './devices.mjs';
 
 const demos = new Map([
   ['light.office', 'off'], ['light.kitchen', 'on'], ['media_player.kitchen', 'paused'],
@@ -120,11 +121,16 @@ function privateAction(card, action) {
   return privateCard(card) || action.private || sensitive.test(action.service);
 }
 
-export function createApp(config, env = process.env) {
+export function createApp(config, env = process.env, devices) {
   const demo = env.HOME_CONTROL_DEMO === '1';
   const pin = demo ? '2468' : env.HOME_CONTROL_PIN;
   validate(config, pin, demo);
-  const origin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080').origin;
+  const configuredOrigin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(configuredOrigin.hostname);
+  if (!demo && configuredOrigin.protocol !== 'https:' && !(local && configuredOrigin.protocol === 'http:')) {
+    throw Error('Live browser pairing requires HTTPS outside loopback.');
+  }
+  const origin = configuredOrigin.origin;
   const ha = demo ? null : upstream(env.HA_URL, env.HA_TOKEN, 'Home Assistant');
   const mealie = demo ? null : upstream(env.MEALIE_URL, env.MEALIE_TOKEN, 'Mealie');
   const sessions = new Map();
@@ -163,6 +169,17 @@ export function createApp(config, env = process.env) {
       }
       if (method === 'GET' && url.pathname === '/healthz') return json(200, { status: 'ok' });
       if (method === 'POST' && request.headers.origin !== origin) throw new HttpError(403, 'Invalid origin.');
+      const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (origin.startsWith('https:') ? '; Secure' : '');
+      if (!demo && method === 'POST' && url.pathname === '/api/pair') {
+        const data = await readBody(request);
+        const paired = devices?.redeem(typeof data.code === 'string' ? data.code.trim() : null);
+        if (!paired) throw new HttpError(401, 'Pairing code is invalid or expired.');
+        response.setHeader('Set-Cookie', 'hc_device=' + paired + '; Max-Age=' + deviceLifetime + '; ' + cookie);
+        return json(200, { paired: true });
+      }
+      const deviceToken = request.headers.cookie?.match(/(?:^|; *)hc_device=([a-f0-9]{64})(?:;|$)/)?.[1];
+      const deviceId = demo ? 'demo' : devices?.authenticate(deviceToken);
+      if (!deviceId && url.pathname.startsWith('/api/')) throw new HttpError(401, 'Pair this browser first.');
       if (method === 'GET' && url.pathname === '/api/rooms') {
         return json(200, { demo, rooms: config.rooms.map(({ id, name }) => ({ id, name })) });
       }
@@ -173,8 +190,7 @@ export function createApp(config, env = process.env) {
       const token = request.headers.cookie?.match(/(?:^|; *)hc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
       const now = Date.now();
       const session = sessions.get(token);
-      const unlocked = session?.room === roomId && session.expires > now;
-      const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (origin.startsWith('https:') ? '; Secure' : '');
+      const unlocked = session?.room === roomId && session.deviceId === deviceId && session.expires > now;
 
       if (method === 'POST' && route === 'unlock' && !id) {
         if (!pin) throw new HttpError(403, 'PIN access is disabled.');
@@ -192,7 +208,7 @@ export function createApp(config, env = process.env) {
         for (const [key, value] of sessions) if (value.expires <= now) sessions.delete(key);
         if (sessions.size >= 256) throw new HttpError(503, 'Too many active sessions.');
         const key = randomBytes(32).toString('hex');
-        sessions.set(key, { room: roomId, expires: now + sessionDuration });
+        sessions.set(key, { room: roomId, deviceId, expires: now + sessionDuration });
         response.setHeader('Set-Cookie', 'hc_session=' + key + '; Max-Age=300; ' + cookie);
         return json(200, { unlocked: true });
       }
@@ -233,6 +249,7 @@ export function createApp(config, env = process.env) {
         if (!card) throw new HttpError(404, 'Control not found.');
         const action = card.actions.find(action => action.id === id);
         const data = await readBody(request);
+        if (!demo && !devices.authenticate(deviceToken)) throw new HttpError(401, 'Pair this browser first.');
         const restricted = privateAction(card, action);
         if (restricted && (!unlocked || sessions.get(token) !== session || session.expires <= Date.now())) {
           throw new HttpError(403, 'Unlock this room first.');
@@ -294,7 +311,8 @@ if (process.argv[1] && new URL('file:', import.meta.url).protocol === 'file:' &&
   const demo = process.env.HOME_CONTROL_DEMO === '1';
   const path = process.env.HOME_CONTROL_CONFIG ?? (demo ? new URL('config.example.json', import.meta.url) : 'config.json');
   const config = JSON.parse(readFileSync(path, 'utf8'));
-  createApp(config).listen(Number(process.env.PORT ?? 8080), process.env.HOST ?? '127.0.0.1', () => {
+  const devices = demo ? null : openDevices(process.env.HOME_CONTROL_DEVICE_DB ?? 'devices.sqlite');
+  createApp(config, process.env, devices).listen(Number(process.env.PORT ?? 8080), process.env.HOST ?? '127.0.0.1', () => {
     console.log('Home Control listening on port ' + (process.env.PORT ?? 8080));
   });
 }
