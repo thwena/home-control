@@ -63,7 +63,7 @@ function validate(config, pin, demo) {
   }
 }
 
-function upstream(base, token, label) {
+function upstream(base, token, label, credentialHeader = 'Authorization') {
   if (!base || !token) return null;
   const url = new URL(base);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -73,17 +73,21 @@ function upstream(base, token, label) {
     try {
       const response = await fetch(url.href.replace(/\/$/, '') + path, {
         method: body ? 'POST' : 'GET',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { [credentialHeader]: token, 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body),
         signal: AbortSignal.timeout(4000),
         redirect: 'error',
       });
       if (!response.ok) {
         await response.body?.cancel();
+        if (response.status === 403 && credentialHeader === 'X-Home-Control-Token') {
+          throw new HttpError(403, 'Home Control Permissions does not allow this entity or action.');
+        }
         throw Error(String(response.status));
       }
       return await response.json();
     } catch (error) {
+      if (error instanceof HttpError) throw error;
       console.warn(label + ' request failed:', error.message);
       throw new HttpError(502, label + ' is unavailable.');
     }
@@ -131,8 +135,8 @@ export function createApp(config, env = process.env, devices) {
     throw Error('Live browser pairing requires HTTPS outside loopback.');
   }
   const origin = configuredOrigin.origin;
-  const ha = demo ? null : upstream(env.HA_URL, env.HA_TOKEN, 'Home Assistant');
-  const mealie = demo ? null : upstream(env.MEALIE_URL, env.MEALIE_TOKEN, 'Mealie');
+  const ha = demo ? null : upstream(env.HA_URL, env.HOME_CONTROL_HA_INTEGRATION_TOKEN, 'Home Control Permissions', 'X-Home-Control-Token');
+  const mealie = demo ? null : upstream(env.MEALIE_URL, env.MEALIE_TOKEN && 'Bearer ' + env.MEALIE_TOKEN, 'Mealie');
   const sessions = new Map();
   const demoStates = new Map(demos);
   const stateRequests = new Map();
@@ -144,7 +148,7 @@ export function createApp(config, env = process.env, devices) {
     if (!ha) return 'unavailable';
     const cached = stateRequests.get(id);
     if (cached && Date.now() < cached.expires) return cached.result;
-    const result = ha('/api/states/' + id).then(data => data.state ?? 'unknown').catch(() => 'unavailable');
+    const result = ha('/api/home_control/v1/state/' + id).then(data => data.state ?? 'unknown').catch(() => 'unavailable');
     stateRequests.set(id, { expires: Date.now() + 2000, result });
     return result;
   }
@@ -261,8 +265,8 @@ export function createApp(config, env = process.env, devices) {
         const [domain, service] = action.service.split('.');
         if (demo && action.demoState) demoStates.set(target, action.demoState);
         if (!demo) {
-          if (!ha) throw new HttpError(503, 'Home Assistant is not configured.');
-          await ha('/api/services/' + domain + '/' + service, { entity_id: target });
+          if (!ha) throw new HttpError(503, 'Home Control Permissions is not configured.');
+          await ha('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
           stateRequests.delete(target);
           if (card.entity) stateRequests.delete(card.entity);
         }

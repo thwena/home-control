@@ -15,7 +15,7 @@ In PowerShell, set `$env:HOME_CONTROL_DEMO = '1'` before running `node --env-fil
 ## Configure the VM
 
 1. Copy `config.example.json` to `config.json` and replace the placeholder entity IDs and script names. Remove any cards you do not want.
-2. Copy `.env.example` to `.env`. Set `HA_URL`, `HA_TOKEN`, and your own `HOME_CONTROL_PIN`. Use a Home Assistant account dedicated to the dashboard. Keep both config and credentials on the VM.
+2. Copy `.env.example` to `.env`. Set `HA_URL`, `HOME_CONTROL_HA_INTEGRATION_TOKEN`, and your own `HOME_CONTROL_PIN`. Install [Home Control Permissions](https://github.com/thwena/ha-home-control) in Home Assistant and use its dedicated credential. Keep both config and credentials on the VM.
 3. Set `HOME_CONTROL_ORIGIN` to the exact browser origin, including the port if applicable. Use an internal HTTPS reverse proxy for live use. Bind the backend to loopback if the proxy runs on the same VM. Otherwise, bind it to an internal interface and restrict access to the proxy.
 4. Run `node --env-file-if-exists=.env server.mjs` or build the container. For the container, set `HOST=0.0.0.0`, mount the config read-only at `/app/config.json`, and pass the environment separately. Example with a reverse proxy on the same VM:
 
@@ -54,7 +54,7 @@ ansible-galaxy collection install -r ansible/requirements.yml
 ansible-vault create ansible/vault.yml
 ```
 
-The tracked inventory contains the Home Control VM entry. For a different VM, copy the sample to a separate inventory file and pass that file with `-i`. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_ha_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
+The tracked inventory contains the Home Control VM entry. For a different VM, copy the sample to a separate inventory file and pass that file with `-i`. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_integration_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
 
 ```sh
 ansible-playbook -i ansible/inventory.yml ansible/deploy.yml \
@@ -67,7 +67,7 @@ The playbook installs Docker, builds the checked-out version, validates the room
 
 The room file is the application allowlist. It declares the entities Home Control can read and the exact actions it can send. Each action has a fixed target and service. A browser cannot supply a target or choose a different service. Use HA scripts for multi-step operations such as waking the PC or operating Home Display, and expose only the scripts each room needs.
 
-Home Assistant still grants the server token its account's permissions. The room allowlist limits requests made through Home Control. To enforce a narrower boundary in Home Assistant itself, use the separate integration as a broker with its own per-entity and per-action allowlist, and remove the general HA token from Home Control once the broker is available.
+[Home Control Permissions](https://github.com/thwena/ha-home-control) enforces its own state and action allowlists in Home Assistant. Set the Home Assistant base URL as usual and use the integration credential in Vault. A Home Assistant long-lived access token is unnecessary. An entity or action must appear in both the HA integration configuration and the Home Control room configuration before the dashboard can use it.
 
 
 

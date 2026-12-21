@@ -59,31 +59,40 @@ test('live mode keeps credentials and target selection on the server', async t =
   const upstream = await start(t, createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
-    calls.push({ path: request.url, method: request.method, auth: request.headers.authorization,
+    calls.push({ path: request.url, method: request.method, auth: request.headers.authorization ?? request.headers['x-home-control-token'],
       body: chunks.length ? JSON.parse(Buffer.concat(chunks)) : null });
     response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/api/home_control/v1/action/light/turn_off/light.office') {
+      response.statusCode = 403;
+      response.end('{}');
+      return;
+    }
     const data = request.url.startsWith('/api/recipes?')
       ? { items: [{ slug: 'soup', name: 'Soup' }], total_pages: 2 }
       : request.url === '/api/recipes/soup'
         ? { name: 'Soup', recipeIngredient: [{ display: 'Stock' }], recipeInstructions: [{ text: 'Simmer.' }] }
-        : request.url.startsWith('/api/states/') ? { state: 'off' } : [];
+        : request.url.startsWith('/api/home_control/v1/state/') ? { state: 'off' } : [];
     response.end(JSON.stringify(data));
   }));
   const devices = openDevices(':memory:');
   t.after(() => devices.close());
   const auth = { cookie: 'hc_device=' + devices.redeem(devices.create('Test browser')) };
   const baseCall = client(await start(t, createApp(config, {
-    HOME_CONTROL_PIN: '1234', HA_URL: upstream, HA_TOKEN: 'ha-token',
+    HOME_CONTROL_PIN: '1234', HA_URL: upstream, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'ha-token',
     MEALIE_URL: upstream, MEALIE_TOKEN: 'recipes-token',
   }, devices)));
   const call = (path, body) => baseCall(path, body, auth);
   assert.equal((await call('/api/office/actions/lights-on', { entity_id: 'light.other' })).status, 200);
   assert.deepEqual(calls.shift(), {
-    path: '/api/services/light/turn_on', method: 'POST', auth: 'Bearer ha-token', body: { entity_id: 'light.office' },
+    path: '/api/home_control/v1/action/light/turn_on/light.office', method: 'POST', auth: 'ha-token', body: {},
   });
+  const denied = await call('/api/office/actions/lights-off', {});
+  assert.equal(denied.status, 403);
+  assert.match((await denied.json()).error, /Home Control Permissions does not allow/);
+  calls.shift();
   const state = await (await call('/api/office')).json();
   assert.equal(state.cards[0].state, 'off');
-  assert.equal(calls.shift().path, '/api/states/light.office');
+  assert.equal(calls.shift().path, '/api/home_control/v1/state/light.office');
   const list = await (await call('/api/kitchen/recipes?q=soup')).json();
   assert.deepEqual(list, { items: [{ slug: 'soup', name: 'Soup' }], more: true });
   assert.deepEqual((await (await call('/api/kitchen/recipes/soup')).json()).steps, ['Simmer.']);

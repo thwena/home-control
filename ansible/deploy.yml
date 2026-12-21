@@ -27,7 +27,7 @@
       HOME_CONTROL_DEMO: "{{ '1' if home_control_effective_demo | bool else '0' }}"
       HOME_CONTROL_PIN: "{{ home_control_pin | default('') | string }}"
       HA_URL: "{{ home_control_ha_url | default('') }}"
-      HA_TOKEN: "{{ home_control_ha_token | default('') }}"
+      HOME_CONTROL_HA_INTEGRATION_TOKEN: "{{ home_control_integration_token | default('') }}"
       MEALIE_URL: "{{ home_control_mealie_url | default('') }}"
       MEALIE_TOKEN: "{{ home_control_mealie_token | default('') }}"
 
@@ -41,8 +41,8 @@
           - home_control_effective_origin is match('^https?://[^/]+$')
           - (home_control_mealie_url is defined) == (home_control_mealie_token is defined)
           - home_control_effective_demo | bool or home_control_ha_url | default('') | length > 0
-          - home_control_effective_demo | bool or home_control_ha_token | default('') | length > 0
-        fail_msg: Set the browser origin and Home Assistant credentials for a live Debian deployment.
+          - home_control_effective_demo | bool or home_control_integration_token | default('') | length > 0
+        fail_msg: Set the browser origin and Home Control Permissions credentials for a live Debian deployment.
       no_log: true
 
     - name: Parse and check room configuration
@@ -153,7 +153,7 @@
           - --env
           - HA_URL
           - --env
-          - HA_TOKEN
+          - HOME_CONTROL_HA_INTEGRATION_TOKEN
           - --env
           - MEALIE_URL
           - --env
