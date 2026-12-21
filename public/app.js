@@ -21,6 +21,7 @@ async function api(path, body) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.status === 401 && data.error === 'Pair this browser first.') showPairing();
   if (!response.ok) throw Error(data.error ?? 'Request failed.');
   return data;
 }
@@ -169,6 +170,35 @@ $('pin-form').addEventListener('submit', async event => {
     $('pin-error').hidden = false;
   } finally {
     view.busy = false;
+  }
+});
+
+function showPairing() {
+  ++view.generation;
+  view.room = null;
+  view.unlocked = false;
+  view.expires = null;
+  $('title').textContent = 'Home Control';
+  $('access').hidden = true;
+  $('recipes').hidden = true;
+  $('rooms').replaceChildren();
+  if ($('pin-dialog').open) $('pin-dialog').close();
+  showCards([]);
+  $('pairing').hidden = false;
+}
+
+$('pair-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  submit.disabled = true;
+  try {
+    await api('pair', { code: $('pair-code').value });
+    $('pair-form').reset();
+    location.reload();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    submit.disabled = false;
   }
 });
 

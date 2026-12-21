@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDevices } from './devices.mjs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createApp } from './server.mjs';
@@ -16,10 +19,10 @@ async function start(test, server) {
 }
 
 function client(base) {
-  return (path, body, headers = {}) => fetch(base + path, body && {
+  return (path, body, headers = {}) => fetch(base + path, body ? {
     method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
-  });
+  } : { headers });
 }
 
 test('demo serves dashboard, updates states, protects actions and enforces confirmation', async t => {
@@ -66,10 +69,14 @@ test('live mode keeps credentials and target selection on the server', async t =
         : request.url.startsWith('/api/states/') ? { state: 'off' } : [];
     response.end(JSON.stringify(data));
   }));
-  const call = client(await start(t, createApp(config, {
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const auth = { cookie: 'hc_device=' + devices.redeem(devices.create('Test browser')) };
+  const baseCall = client(await start(t, createApp(config, {
     HOME_CONTROL_PIN: '1234', HA_URL: upstream, HA_TOKEN: 'ha-token',
     MEALIE_URL: upstream, MEALIE_TOKEN: 'recipes-token',
-  })));
+  }, devices)));
+  const call = (path, body) => baseCall(path, body, auth);
   assert.equal((await call('/api/office/actions/lights-on', { entity_id: 'light.other' })).status, 200);
   assert.deepEqual(calls.shift(), {
     path: '/api/services/light/turn_on', method: 'POST', auth: 'Bearer ha-token', body: { entity_id: 'light.office' },
@@ -90,4 +97,40 @@ test('PIN failures trigger throttling', async t => {
     assert.equal((await call('/api/office/unlock', { pin: '0000' })).status, 401);
   }
   assert.equal((await call('/api/office/unlock', { pin: '2468' })).status, 429);
+});
+
+test('pairing persists across restart and revocation blocks a browser', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'home-control-'));
+  const path = join(folder, 'devices.sqlite');
+  let devices = openDevices(path);
+  t.after(() => {
+    devices.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const env = { HOME_CONTROL_PIN: '1234', HOME_CONTROL_ORIGIN: 'https://control.test' };
+  const base = await start(t, createApp(config, env, devices));
+  const pair = code => fetch(base + '/api/pair', {
+    method: 'POST', headers: { origin: env.HOME_CONTROL_ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  assert.equal((await fetch(base + '/api/rooms')).status, 401);
+  assert.equal((await fetch(base + '/api/kitchen/recipes')).status, 401);
+  assert.equal((await pair('bad-code')).status, 401);
+  const code = devices.create('Kitchen tablet');
+  const result = await pair(code);
+  const cookie = result.headers.get('set-cookie');
+  assert.equal(result.status, 200);
+  assert.match(cookie, /HttpOnly; SameSite=Strict; Secure/);
+  assert.equal((await pair(code)).status, 401);
+  const headers = { cookie: cookie.split(';')[0] };
+  devices.close();
+  devices = openDevices(path);
+  const restarted = await start(t, createApp(config, env, devices));
+  const rooms = () => fetch(restarted + '/api/rooms', { headers });
+  assert.equal((await rooms()).status, 200);
+  assert.equal((await fetch(restarted + '/api/office', { headers }).then(r => r.json())).unlocked, false);
+  const [device] = devices.list();
+  assert.equal(device.label, 'Kitchen tablet');
+  assert.equal(devices.revoke(device.id), true);
+  assert.equal((await rooms()).status, 401);
 });

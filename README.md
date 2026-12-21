@@ -23,10 +23,11 @@ In PowerShell, set `$env:HOME_CONTROL_DEMO = '1'` before running `node --env-fil
 docker build -t home-control .
 docker run -d --name home-control --restart unless-stopped \
   --env-file .env -e HOST=0.0.0.0 -p 127.0.0.1:8080:8080 \
+  -v /opt/home-control/data:/data \
   --mount type=bind,src="$(pwd)/config.json",dst=/app/config.json,readonly home-control
 ```
 
-The landing controls are accessible to anyone who can reach the service. Place it on the trusted LAN or behind your internal access policy. The secondary controls page uses a room-scoped, five-minute browser session. The Lock controls button revokes it immediately. Garage, door lock and script actions require confirmation. PIN attempts are throttled across the server. Run a single instance because sessions and rate limits are kept in memory.
+The landing controls require a paired browser. Place the app on the trusted LAN or behind your internal access policy. The secondary controls page uses a room-scoped, five-minute browser session. The Lock controls button revokes it immediately. Garage, door lock and script actions require confirmation. PIN attempts are throttled across the server. Run a single instance because sessions and rate limits are kept in memory.
 
 ## Room controls
 
@@ -69,3 +70,21 @@ The room file is the application allowlist. It declares the entities Home Contro
 
 Home Assistant still grants the server token its account's permissions. The room allowlist limits requests made through Home Control. To enforce a narrower boundary in Home Assistant itself, use the separate integration as a broker with its own per-entity and per-action allowlist, and remove the general HA token from Home Control once the broker is available.
 
+
+
+## Pair a browser
+
+Live mode requires enrollment before a browser can read rooms or send commands. Serve the app through your internal HTTPS proxy and set the exact HTTPS origin in the deployment variables. Generate a code on the VM:
+
+```sh
+sudo docker exec home-control node devices.mjs pair "Kitchen tablet"
+```
+
+Open Home Control in that browser and enter the code within ten minutes. A code can enroll one browser. Pair other browsers separately. The browser remembers pairing for up to one year, including across reboots. Enrollment persists across container replacement when you keep the same data directory. Browser data clearing, expired enrollment, or revocation requires a fresh code. The Office PIN still expires independently.
+
+```sh
+sudo docker exec home-control node devices.mjs list
+sudo docker exec home-control node devices.mjs revoke DEVICE_ID
+```
+
+For a native Node deployment, run the same commands without `sudo docker exec home-control`, from the same directory as the server, using `node --env-file-if-exists=.env devices.mjs`. For a manual container deployment, add a persistent bind mount to `/data`. Create its host directory with UID and GID 1000 and mode 0700. The Ansible playbook creates and mounts this directory automatically. Demo mode bypasses enrollment and uses simulated devices.
