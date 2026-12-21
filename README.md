@@ -87,3 +87,68 @@ sudo docker exec home-control node devices.mjs revoke DEVICE_ID
 ```
 
 For a native Node deployment, run the same commands without `sudo docker exec home-control`, from the same directory as the server, using `node --env-file-if-exists=.env devices.mjs`. For a manual container deployment, add a persistent bind mount to `/data`. Create its host directory with UID and GID 1000 and mode 0700. The Ansible playbook creates and mounts this directory automatically. Demo mode bypasses enrollment and uses simulated devices.
+
+## Direct Home Display buttons
+
+Add named display targets to the top-level `displays` map and assign a target to a card:
+
+```yaml
+displays:
+  office-pi:
+    label: Office Pi
+    url: https://rpidisplay.thwena.com
+rooms:
+  - id: office
+    name: Office
+    cards:
+      - label: Home Display
+        kind: display
+        module: home-display
+        display: office-pi
+        actions:
+          - id: lock-display
+            label: Lock
+            command: lock
+          - id: unlock-display
+            label: Unlock
+            command: unlock
+          - id: landing-view
+            label: Landing View
+            command: select
+            layout: Landing View
+```
+
+The app configuration is JSON; the YAML example shows its structure. Put credentials
+in the server environment as `HOME_CONTROL_DISPLAY_CREDENTIALS` (a JSON object keyed
+by display ID), or put this mapping in Ansible Vault as
+`home_control_display_credentials`:
+
+```yaml
+home_control_display_credentials:
+  office-pi:
+    control_token: "the Home Display control token"
+    unlock_token: "the separate display_unlock token"
+```
+
+Use each credential only when its commands are configured. Direct unlock always
+requires the dashboard PIN and confirmation. Enable remote unlock on Home Display
+and wake the display first if it is asleep. The display URL requires HTTPS outside
+loopback. Current commands are lock, unlock, select, auto, blank, and restore.
+An existing HA card can omit `module` and continue using its existing actions.
+A button calls one configured action. Use an HA script for a cross-device sequence.
+
+## Edit rooms from the browser
+
+Set `HOME_CONTROL_EDITOR_PASSWORD` (or Vault key `home_control_editor_password`)
+to a separate password of at least 16 characters. In a paired browser, open
+**Edit rooms** and sign in. Add cards and buttons by integration and target,
+reorder them, and save. HA actions still need the corresponding grant in Home
+Control Permissions. Saving a room clears existing protected-control PIN sessions.
+
+Inventory rooms are the initial configuration. After the first editor save,
+the server uses the room override stored next to the device database
+(`/data/rooms.json` in Docker, with a separate demo file). This persists across
+redeploys. Display targets and credentials still come from deployment configuration.
+Back up the data directory to keep both pairing and room edits. To return to
+inventory-managed rooms, stop the service and move the room override out of
+the data directory before restarting.

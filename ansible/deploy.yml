@@ -15,6 +15,12 @@
       - package.json
       - server.mjs
       - devices.mjs
+      - http-client.mjs
+      - home-assistant.mjs
+      - home-display.mjs
+      - room-editor.mjs
+      - public/editor.html
+      - public/editor.js
       - config.example.json
       - public/app.js
       - public/index.html
@@ -25,6 +31,8 @@
       HOME_CONTROL_CONFIG: "/app/config.json"
       HOME_CONTROL_ORIGIN: "{{ home_control_effective_origin }}"
       HOME_CONTROL_DEMO: "{{ '1' if home_control_effective_demo | bool else '0' }}"
+      HOME_CONTROL_EDITOR_PASSWORD: "{{ home_control_editor_password | default('') }}"
+      HOME_CONTROL_DISPLAY_CREDENTIALS: "{{ home_control_display_credentials | default({}) | to_json }}"
       HOME_CONTROL_PIN: "{{ home_control_pin | default('') | string }}"
       HA_URL: "{{ home_control_ha_url | default('') }}"
       HOME_CONTROL_HA_INTEGRATION_TOKEN: "{{ home_control_integration_token | default('') }}"
@@ -39,10 +47,9 @@
           - home_control_effective_port | int >= 1
           - home_control_effective_port | int <= 65535
           - home_control_effective_origin is match('^https?://[^/]+$')
+          - (home_control_ha_url | default('', true) | length > 0) == (home_control_integration_token | default('', true) | length > 0)
           - (home_control_mealie_url is defined) == (home_control_mealie_token is defined)
-          - home_control_effective_demo | bool or home_control_ha_url | default('') | length > 0
-          - home_control_effective_demo | bool or home_control_integration_token | default('') | length > 0
-        fail_msg: Set the browser origin and Home Control Permissions credentials for a live Debian deployment.
+        fail_msg: Set the browser origin and provide both HA connection settings if either is configured.
       no_log: true
 
     - name: Parse and check room configuration
@@ -144,12 +151,18 @@
           - --network=none
           - --mount
           - "type=bind,src={{ home_control_effective_root }}/config.candidate.json,dst=/app/config.json,readonly"
+          - --volume
+          - "type=bind,src={{ home_control_effective_root }}/data,dst=/data,readonly"
           - --env
           - HOME_CONTROL_ORIGIN
           - --env
           - HOME_CONTROL_DEMO
           - --env
           - HOME_CONTROL_PIN
+          - --env
+          - HOME_CONTROL_EDITOR_PASSWORD
+          - --env
+          - HOME_CONTROL_DISPLAY_CREDENTIALS
           - --env
           - HA_URL
           - --env
@@ -162,7 +175,7 @@
           - node
           - --input-type=module
           - -e
-          - "import {readFileSync} from 'node:fs'; import {createApp} from './server.mjs'; createApp(JSON.parse(readFileSync('/app/config.json', 'utf8')));"
+          - "import {readFileSync} from 'node:fs'; import {createApp,roomStoragePath} from './server.mjs'; createApp(JSON.parse(readFileSync('/app/config.json', 'utf8')), process.env, undefined, {roomsFile: roomStoragePath()});"
       environment: "{{ home_control_environment }}"
       changed_when: false
       no_log: true

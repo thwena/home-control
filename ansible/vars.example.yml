@@ -11,3 +11,5 @@ home_control_ha_url: "https://home-assistant.example.internal"
 
 # Install Home Control Permissions in HA and define home_control_integration_token and home_control_pin in an encrypted vars file.
 # Optionally set home_control_mealie_url here and home_control_mealie_token in Vault.
+
+# Optional Vault values: home_control_editor_password and home_control_display_credentials.

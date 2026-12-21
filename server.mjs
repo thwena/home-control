@@ -3,104 +3,79 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { deviceLifetime, openDevices } from './devices.mjs';
 
-const demos = new Map([
-  ['light.office', 'off'], ['light.kitchen', 'on'], ['media_player.kitchen', 'paused'],
-  ['cover.garage', 'closed'], ['lock.front_door', 'locked'],
-]);
+import { dirname, join } from 'node:path';
+import { HttpError, upstream } from './http-client.mjs';
+import { createHomeAssistant, haServices } from './home-assistant.mjs';
+import { createHomeDisplay, displayCommands } from './home-display.mjs';
+import { createRoomEditor, loadRooms } from './room-editor.mjs';
+
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/editor', ['editor.html', 'text/html']],
+  ['/editor.js', ['editor.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
 ].map(([path, [file, type]]) => [path, [readFileSync(new URL('public/' + file, import.meta.url)), type]]));
 
 const slug = /^[a-z0-9][a-z0-9_-]*$/;
-const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
-const services = new Set([
-  'light.turn_on', 'light.turn_off', 'switch.turn_on', 'switch.turn_off',
-  'media_player.media_play', 'media_player.media_pause',
-  'media_player.volume_up', 'media_player.volume_down',
-  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock',
-  'script.turn_on',
-]);
-const sensitive = /^(cover|lock|script)\./;
 const sessionDuration = 5 * 60_000;
 
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
+function moduleId(card) {
+  return card.module ?? 'home-assistant';
 }
 
-function validate(config, pin, demo) {
-  if (!Array.isArray(config.rooms) || !config.rooms.length) throw Error('Configure at least one room.');
+function privateCard(module, card) {
+  return card.private || module.privateCard(card);
+}
+
+function privateAction(module, card, action) {
+  return privateCard(module, card) || action.private || module.sensitive(action);
+}
+
+function validate(rooms, modules, pin, demo) {
+  if (!Array.isArray(rooms) || !rooms.length) throw Error('Configure at least one room.');
   const roomIds = new Set();
-  for (const room of config.rooms) {
-    if (!slug.test(room.id) || !room.name || roomIds.has(room.id) || !Array.isArray(room.cards)) {
+  let protectedControls = false;
+  for (const room of rooms) {
+    if (typeof room?.id !== 'string' || !slug.test(room.id) || !room.name
+        || roomIds.has(room.id) || !Array.isArray(room.cards)) {
       throw Error('Invalid or duplicate room.');
     }
     roomIds.add(room.id);
     const actionIds = new Set();
     for (const card of room.cards) {
-      if (!card.label || (card.entity && !entity.test(card.entity)) || !Array.isArray(card.actions)) {
-        throw Error('Invalid card in ' + room.id);
+      const module = card && modules.get(moduleId(card));
+      if (!module || !card.label || !Array.isArray(card.actions) || !module.validCard(card)) {
+        throw Error('Invalid card in ' + room.id + ': ' + (card?.label ?? '(unnamed)'));
       }
-      if ((card.private || sensitive.test(card.entity ?? '')) && !demo && !/^\d{4,12}$/.test(pin ?? '')) {
-        throw Error('Set HOME_CONTROL_PIN for protected controls.');
-      }
+      protectedControls ||= Boolean(privateCard(module, card));
       for (const action of card.actions) {
-        if (!slug.test(action.id) || !action.label || actionIds.has(action.id)
-           || !services.has(action.service) || !entity.test(action.target ?? card.entity ?? '')
-           || !(action.target ?? card.entity).startsWith(action.service.split('.')[0] + '.')) {
-          throw Error('Invalid or duplicate action in ' + room.id);
+        if (typeof action?.id !== 'string' || !slug.test(action.id) || !action.label
+            || actionIds.has(action.id) || !module.validAction(card, action)) {
+          throw Error('Invalid or duplicate action in ' + room.id + ': ' + (action?.id ?? '(unnamed)'));
         }
         actionIds.add(action.id);
-        if ((action.private || sensitive.test(action.service)) && !demo && !/^\d{4,12}$/.test(pin ?? '')) {
-          throw Error('Set HOME_CONTROL_PIN for protected controls.');
-        }
+        protectedControls ||= Boolean(privateAction(module, card, action));
       }
     }
   }
-}
-
-function upstream(base, token, label, credentialHeader = 'Authorization') {
-  if (!base || !token) return null;
-  const url = new URL(base);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw Error('Invalid ' + label + ' URL');
+  if (protectedControls && !demo && !/^\d{4,12}$/.test(pin ?? '')) {
+    throw Error('Set HOME_CONTROL_PIN for protected controls.');
   }
-  return async (path, body) => {
-    try {
-      const response = await fetch(url.href.replace(/\/$/, '') + path, {
-        method: body ? 'POST' : 'GET',
-        headers: { [credentialHeader]: token, 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body),
-        signal: AbortSignal.timeout(4000),
-        redirect: 'error',
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        if (response.status === 403 && credentialHeader === 'X-Home-Control-Token') {
-          throw new HttpError(403, 'Home Control Permissions does not allow this entity or action.');
-        }
-        throw Error(String(response.status));
-      }
-      return await response.json();
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      console.warn(label + ' request failed:', error.message);
-      throw new HttpError(502, label + ' is unavailable.');
-    }
-  };
 }
 
-async function readBody(request) {
+export function roomStoragePath(env = process.env) {
+  const directory = dirname(env.HOME_CONTROL_DEVICE_DB ?? 'devices.sqlite');
+  return join(directory, env.HOME_CONTROL_DEMO === '1' ? 'rooms.demo.json' : 'rooms.json');
+}
+
+async function readBody(request, limit = 4096) {
   if (request.headers['content-type'] !== 'application/json') throw new HttpError(415, 'Expected JSON.');
   const chunks = [];
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 4096) throw new HttpError(413, 'Request too large.');
+    if (size > limit) throw new HttpError(413, 'Request too large.');
     chunks.push(chunk);
   }
   try {
@@ -117,41 +92,40 @@ function same(a, b) {
     && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
-function privateCard(card) {
-  return card.private || sensitive.test(card.entity ?? '');
-}
-
-function privateAction(card, action) {
-  return privateCard(card) || action.private || sensitive.test(action.service);
-}
-
-export function createApp(config, env = process.env, devices) {
+export function createApp(config, env = process.env, devices, { roomsFile } = {}) {
   const demo = env.HOME_CONTROL_DEMO === '1';
   const pin = demo ? '2468' : env.HOME_CONTROL_PIN;
-  validate(config, pin, demo);
+  const display = createHomeDisplay(config.displays, env, demo);
+  const modules = new Map([
+    ['home-assistant', createHomeAssistant(env, demo)],
+    ['home-display', display],
+  ]);
+  const validateRooms = rooms => validate(rooms, modules, pin, demo);
+  let rooms = loadRooms(roomsFile, config.rooms);
+  validateRooms(rooms);
   const configuredOrigin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080');
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(configuredOrigin.hostname);
-  if (!demo && configuredOrigin.protocol !== 'https:' && !(local && configuredOrigin.protocol === 'http:')) {
-    throw Error('Live browser pairing requires HTTPS outside loopback.');
+  if ((!demo || env.HOME_CONTROL_EDITOR_PASSWORD) && configuredOrigin.protocol !== 'https:' && !(local && configuredOrigin.protocol === 'http:')) {
+    throw Error('Live browser pairing and the room editor require HTTPS outside loopback.');
   }
   const origin = configuredOrigin.origin;
-  const ha = demo ? null : upstream(env.HA_URL, env.HOME_CONTROL_HA_INTEGRATION_TOKEN, 'Home Control Permissions', 'X-Home-Control-Token');
   const mealie = demo ? null : upstream(env.MEALIE_URL, env.MEALIE_TOKEN && 'Bearer ' + env.MEALIE_TOKEN, 'Mealie');
   const sessions = new Map();
-  const demoStates = new Map(demos);
-  const stateRequests = new Map();
+  const editor = createRoomEditor({
+    password: env.HOME_CONTROL_EDITOR_PASSWORD,
+    path: roomsFile,
+    validate: validateRooms,
+    getRooms: () => rooms,
+    updateRooms: updated => {
+      rooms = updated;
+      sessions.clear();
+    },
+    readBody,
+    same,
+    catalog: { displays: display.targets, haServices, displayCommands },
+  });
   let failures = 0;
   let retryAfter = 0;
-
-  async function state(id) {
-    if (demo) return demoStates.get(id) ?? 'ready';
-    if (!ha) return 'unavailable';
-    const cached = stateRequests.get(id);
-    if (cached && Date.now() < cached.expires) return cached.result;
-    const result = ha('/api/home_control/v1/state/' + id).then(data => data.state ?? 'unknown').catch(() => 'unavailable');
-    stateRequests.set(id, { expires: Date.now() + 2000, result });
-    return result;
-  }
 
   return createServer({ requestTimeout: 15_000 }, async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -172,7 +146,7 @@ export function createApp(config, env = process.env, devices) {
         return response.end(body);
       }
       if (method === 'GET' && url.pathname === '/healthz') return json(200, { status: 'ok' });
-      if (method === 'POST' && request.headers.origin !== origin) throw new HttpError(403, 'Invalid origin.');
+      if (['POST', 'DELETE'].includes(method) && request.headers.origin !== origin) throw new HttpError(403, 'Invalid origin.');
       const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (origin.startsWith('https:') ? '; Secure' : '');
       if (!demo && method === 'POST' && url.pathname === '/api/pair') {
         const data = await readBody(request);
@@ -184,12 +158,17 @@ export function createApp(config, env = process.env, devices) {
       const deviceToken = request.headers.cookie?.match(/(?:^|; *)hc_device=([a-f0-9]{64})(?:;|$)/)?.[1];
       const deviceId = demo ? 'demo' : devices?.authenticate(deviceToken);
       if (!deviceId && url.pathname.startsWith('/api/')) throw new HttpError(401, 'Pair this browser first.');
+      if (url.pathname.startsWith('/api/editor/')) {
+        if (!editor) throw new HttpError(404, 'Room editor is disabled.');
+        return await editor(request, response, url.pathname, deviceId, cookie, json,
+          () => demo || devices?.authenticate(deviceToken) === deviceId);
+      }
       if (method === 'GET' && url.pathname === '/api/rooms') {
-        return json(200, { demo, rooms: config.rooms.map(({ id, name }) => ({ id, name })) });
+        return json(200, { demo, editor: Boolean(editor), rooms: rooms.map(({ id, name }) => ({ id, name })) });
       }
 
       const [, prefix, roomId, route, id, ...extra] = url.pathname.split('/');
-      const room = prefix === 'api' && !extra.length && config.rooms.find(room => room.id === roomId);
+      const room = prefix === 'api' && !extra.length && rooms.find(room => room.id === roomId);
       if (!room) throw new HttpError(404, 'Page not found.');
       const token = request.headers.cookie?.match(/(?:^|; *)hc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
       const now = Date.now();
@@ -224,25 +203,26 @@ export function createApp(config, env = process.env, devices) {
       }
 
       if (method === 'GET' && !route) {
-        const cards = await Promise.all(room.cards
-          .filter(card => unlocked === Boolean(privateCard(card)) ||
-            (unlocked && card.actions.some(action => privateAction(card, action))))
-          .map(async card => ({
-            label: card.label,
-            kind: card.kind ?? 'device',
-            state: card.entity ? await state(card.entity) : null,
-            actions: card.actions.filter(action => unlocked === Boolean(privateAction(card, action)))
-              .map(action => ({
-                id: action.id, label: action.label,
-                confirm: Boolean(action.confirm || sensitive.test(action.service)),
-              })),
-          })));
+        const visible = room.cards.map(card => ({ card, module: modules.get(moduleId(card)) }))
+          .filter(({ card, module }) => unlocked === Boolean(privateCard(module, card)) ||
+            (unlocked && card.actions.some(action => privateAction(module, card, action))));
+        const cards = await Promise.all(visible.map(async ({ card, module }) => ({
+          label: card.label,
+          kind: card.kind ?? 'device',
+          state: await module.state(card),
+          actions: card.actions.filter(action => unlocked === Boolean(privateAction(module, card, action)))
+            .map(action => ({
+              id: action.id, label: action.label,
+              confirm: Boolean(action.confirm || module.sensitive(action)),
+            })),
+        })));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
         return json(200, {
           unlocked: stillUnlocked,
           expires: stillUnlocked ? session.expires : null,
           protected: Boolean(pin && room.cards.some(card =>
-            privateCard(card) || card.actions.some(action => privateAction(card, action)))),
+            privateCard(modules.get(moduleId(card)), card) ||
+            card.actions.some(action => privateAction(modules.get(moduleId(card)), card, action)))),
           recipes: Boolean(!unlocked && room.recipes && (mealie || demo)),
           cards: unlocked && !stillUnlocked ? [] : cards,
         });
@@ -254,22 +234,16 @@ export function createApp(config, env = process.env, devices) {
         const action = card.actions.find(action => action.id === id);
         const data = await readBody(request);
         if (!demo && !devices.authenticate(deviceToken)) throw new HttpError(401, 'Pair this browser first.');
-        const restricted = privateAction(card, action);
+        if (!rooms.includes(room)) throw new HttpError(409, 'Room configuration changed. Refresh the dashboard.');
+        const module = modules.get(moduleId(card));
+        const restricted = privateAction(module, card, action);
         if (restricted && (!unlocked || sessions.get(token) !== session || session.expires <= Date.now())) {
           throw new HttpError(403, 'Unlock this room first.');
         }
-        if ((action.confirm || sensitive.test(action.service)) && data.confirmed !== true) {
+        if ((action.confirm || module.sensitive(action)) && data.confirmed !== true) {
           throw new HttpError(409, 'Confirm this action first.');
         }
-        const target = action.target ?? card.entity;
-        const [domain, service] = action.service.split('.');
-        if (demo && action.demoState) demoStates.set(target, action.demoState);
-        if (!demo) {
-          if (!ha) throw new HttpError(503, 'Home Control Permissions is not configured.');
-          await ha('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
-          stateRequests.delete(target);
-          if (card.entity) stateRequests.delete(card.entity);
-        }
+        await module.execute(card, action);
         return json(200, { accepted: true });
       }
 
@@ -316,7 +290,7 @@ if (process.argv[1] && new URL('file:', import.meta.url).protocol === 'file:' &&
   const path = process.env.HOME_CONTROL_CONFIG ?? (demo ? new URL('config.example.json', import.meta.url) : 'config.json');
   const config = JSON.parse(readFileSync(path, 'utf8'));
   const devices = demo ? null : openDevices(process.env.HOME_CONTROL_DEVICE_DB ?? 'devices.sqlite');
-  createApp(config, process.env, devices).listen(Number(process.env.PORT ?? 8080), process.env.HOST ?? '127.0.0.1', () => {
+  createApp(config, process.env, devices, { roomsFile: roomStoragePath() }).listen(Number(process.env.PORT ?? 8080), process.env.HOST ?? '127.0.0.1', () => {
     console.log('Home Control listening on port ' + (process.env.PORT ?? 8080));
   });
 }

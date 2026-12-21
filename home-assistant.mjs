@@ -1,0 +1,59 @@
+import { HttpError, upstream } from './http-client.mjs';
+
+export const haServices = [
+  'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off',
+  'media_player.media_play', 'media_player.media_pause',
+  'media_player.volume_up', 'media_player.volume_down',
+  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on',
+];
+const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const sensitive = /^(cover|lock|script)\./;
+
+export function createHomeAssistant(env, demo) {
+  const request = demo ? null : upstream(env.HA_URL, env.HOME_CONTROL_HA_INTEGRATION_TOKEN,
+    'Home Control Permissions', {
+      header: 'X-Home-Control-Token',
+      errors: { 403: 'Home Control Permissions does not allow this entity or action.' },
+    });
+  const demoStates = new Map([
+    ['light.office', 'off'], ['light.kitchen', 'on'], ['media_player.kitchen', 'paused'],
+    ['cover.garage', 'closed'], ['lock.front_door', 'locked'],
+  ]);
+  const stateRequests = new Map();
+
+  return {
+    validCard: card => !card.display && (!card.entity || entity.test(card.entity)),
+    validAction(card, action) {
+      const target = action.target ?? card.entity;
+      return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
+        && typeof target === 'string' && entity.test(target)
+        && target.startsWith(action.service.split('.')[0] + '.');
+    },
+    privateCard: card => sensitive.test(card.entity ?? ''),
+    sensitive: action => sensitive.test(action.service),
+    async state({ entity: id }) {
+      if (!id) return null;
+      if (demo) return demoStates.get(id) ?? 'ready';
+      if (!request) return 'unavailable';
+      const cached = stateRequests.get(id);
+      if (cached && Date.now() < cached.expires) return cached.result;
+      const result = request('/api/home_control/v1/state/' + id)
+        .then(data => data.state ?? 'unknown').catch(() => 'unavailable');
+      stateRequests.set(id, { expires: Date.now() + 2000, result });
+      return result;
+    },
+    async execute(card, action) {
+      const target = action.target ?? card.entity;
+      if (demo) {
+        if (action.demoState) demoStates.set(target, action.demoState);
+        if (action.service === 'light.toggle') demoStates.set(target, demoStates.get(target) === 'on' ? 'off' : 'on');
+        return;
+      }
+      if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
+      const [domain, service] = action.service.split('.');
+      await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
+      stateRequests.delete(target);
+      if (card.entity) stateRequests.delete(card.entity);
+    },
+  };
+}

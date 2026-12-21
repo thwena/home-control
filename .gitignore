@@ -4,3 +4,5 @@ node_modules/
 devices.sqlite*
 ansible/vars.yml
 ansible/vault.yml
+rooms.json
+rooms.demo.json

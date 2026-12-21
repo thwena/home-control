@@ -182,6 +182,7 @@ function showPairing() {
   $('access').hidden = true;
   $('recipes').hidden = true;
   $('rooms').replaceChildren();
+  $('edit-rooms').hidden = true;
   if ($('pin-dialog').open) $('pin-dialog').close();
   showCards([]);
   $('pairing').hidden = false;
@@ -203,7 +204,8 @@ $('pair-form').addEventListener('submit', async event => {
 });
 
 try {
-  const { rooms, demo } = await api('rooms');
+  const { rooms, demo, editor } = await api('rooms');
+  $('edit-rooms').hidden = !editor;
   $('demo').hidden = !demo;
   const navigate = () => {
     if (view.busy) {
