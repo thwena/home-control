@@ -136,7 +136,8 @@ function renderAction(card, action, index, display) {
       choose('HA action', [...choices].map(service => [service, service]), action.service,
         value => {
           action.service = value;
-          if (value !== 'light.turn_on') delete action.input;
+          if (value === 'climate.set_temperature') action.input = 'temperature';
+          else if (value !== 'light.turn_on') delete action.input;
           dirty = true;
           render();
         }),

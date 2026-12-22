@@ -107,7 +107,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
     ['home-display', display],
   ]);
   const validateRooms = rooms => validate(rooms, modules, pin, demo);
-  let rooms = loadRooms(roomsFile, config.rooms);
+  let { rooms, imported } = loadRooms(roomsFile, config.rooms, config.room_imports);
   validateRooms(rooms);
   const configuredOrigin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080');
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(configuredOrigin.hostname);
@@ -120,6 +120,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
   const editor = createRoomEditor({
     password: env.HOME_CONTROL_EDITOR_PASSWORD,
     path: roomsFile,
+    imported,
     validate: validateRooms,
     getRooms: () => rooms,
     updateRooms: updated => {
@@ -231,15 +232,17 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
         const cards = visible.flatMap(({ card, module }, index) => {
           if (!stillUnlocked && requiresCardAccess(module, card)) return [];
+          const state = states[index];
           return [{
             label: card.label,
             kind: card.kind ?? 'device',
-            state: states[index],
+            state: state?.temperature ? state.state : state,
+            ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.filter(action => stillUnlocked || !privateAction(module, card, action))
               .map(action => ({
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
-                ...(moduleId(card) === 'home-assistant' && action.input === 'color' ? { input: 'color' } : {}),
+                ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),
               })),
           }];
         });

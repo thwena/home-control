@@ -113,3 +113,4 @@ dialog label { color: var(--accent); }
 
 .color-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .color-control .light-color { width: 44px; height: 44px; padding: .2rem; cursor: pointer; }
+.target-temperature { width: 6rem; }
