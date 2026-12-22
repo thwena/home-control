@@ -121,8 +121,6 @@ dialog label { color: var(--accent); }
 .light-color::-moz-color-swatch { border: 0; border-radius: 50%; }
 .temperature-field { display: grid; gap: .2rem; color: var(--muted); }
 
-.light-mode {
-  min-height: 44px; border: 1px solid var(--glass-line); border-radius: .55rem;
-  padding: .4rem .5rem; background: #252536; color: inherit; font: inherit;
-}
-.light-kelvin { width: 6rem; }
+.white-dialog output { display: block; margin-block: .85rem .25rem; font-weight: 650; }
+.white-dialog input[type="range"] { width: 100%; accent-color: var(--accent); }
+.white-range-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; }
