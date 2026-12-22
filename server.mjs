@@ -274,7 +274,9 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.stateError ? { stateError: state.stateError } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
-            actions: card.actions.flatMap((action, i) => stillUnlocked || !privateAction(module, card, action) ? [{
+            actions: card.actions.flatMap((action, i) =>
+              (stillUnlocked || !privateAction(module, card, action))
+              && module.actionAvailable?.(card, action, state) !== false ? [{
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
                 ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),

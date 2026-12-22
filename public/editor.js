@@ -126,9 +126,15 @@ function renderAction(card, action, index, display) {
       action.command, value => {
         action.command = value;
         if (value !== 'select') delete action.layout;
+        if (!value.startsWith('camera.') && value !== 'announcement.show') delete action.widget;
+        if (value !== 'announcement.show') delete action.message;
         dirty = true;
         render();
-      }), ...(action.command === 'select' ? [textField('Layout name', action, 'layout', true)] : [])));
+      }),
+      ...(action.command === 'select' ? [textField('Layout name', action, 'layout', true)] : []),
+      ...(action.command.startsWith('camera.') || action.command === 'announcement.show'
+        ? [textField('Widget ID', action, 'widget', true)] : []),
+      ...(action.command === 'announcement.show' ? [textField('Message', action, 'message', true)] : [])));
   } else {
     const choices = new Set([...catalog.haServices, action.service].filter(Boolean));
     article.append(row(

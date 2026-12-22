@@ -53,6 +53,19 @@ export function createHomeAssistant(env, demo) {
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
+    actionAvailable(card, action, result) {
+      if (!card.entity || (action.target ?? card.entity) !== card.entity) return true;
+      const state = result?.state ?? result;
+      if (card.kind === 'lock') {
+        if (action.service === 'lock.lock') return state === 'unlocked';
+        if (action.service === 'lock.unlock') return state === 'locked';
+      }
+      if (card.kind === 'garage') {
+        if (action.service === 'cover.open_cover') return state === 'closed';
+        if (action.service === 'cover.close_cover') return state === 'open';
+      }
+      return true;
+    },
     async toggleState(card, action) {
       if (!['light.toggle', 'switch.toggle'].includes(action.service)) return undefined;
       const result = await this.state({ entity: action.target ?? card.entity });

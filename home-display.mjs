@@ -1,6 +1,7 @@
 import { HttpError, serviceUrl, upstream } from './http-client.mjs';
 
-export const displayCommands = ['lock', 'unlock', 'select', 'auto', 'blank', 'restore'];
+export const displayCommands = ['lock', 'unlock', 'select', 'auto', 'blank', 'restore', 'camera.show', 'camera.hide', 'announcement.show'];
+const widgetCommands = new Set(['camera.show', 'camera.hide', 'announcement.show']);
 const displayId = /^[a-z0-9][a-z0-9_-]*$/;
 
 export function createHomeDisplay(displays = {}, env, demo) {
@@ -41,6 +42,12 @@ export function createHomeDisplay(displays = {}, env, demo) {
       if (action.command === 'select') {
         if (typeof action.layout !== 'string' || !action.layout.trim() || action.layout.length > 120) return false;
       } else if ('layout' in action) return false;
+      if (widgetCommands.has(action.command)) {
+        if (typeof action.widget !== 'string' || action.widget.length > 120 || !displayId.test(action.widget)) return false;
+      } else if ('widget' in action) return false;
+      if (action.command === 'announcement.show') {
+        if (typeof action.message !== 'string' || !action.message.trim() || action.message.length > 200) return false;
+      } else if ('message' in action) return false;
       const target = targets.get(card.display);
       if (!target) return false;
       if (!demo && !target[action.command === 'unlock' ? 'unlock' : 'control']) {
@@ -78,9 +85,13 @@ export function createHomeDisplay(displays = {}, env, demo) {
         if (result.locked !== false) throw new HttpError(502, 'Home Display did not confirm it unlocked.');
         return;
       }
-      const body = action.command === 'select'
-        ? { action: 'select', layout: action.layout }
-        : { action: action.command };
+      const body = { action: action.command };
+      if (action.command === 'select') body.layout = action.layout;
+      if (widgetCommands.has(action.command)) body.target = action.widget;
+      if (action.command === 'announcement.show') {
+        body.text = action.message;
+        body.expires = 15;
+      }
       const result = await target.control('/v1/actions', body);
       if (action.command === 'lock' && result.locked !== true) {
         throw new HttpError(502, 'Home Display did not confirm it locked.');
