@@ -255,6 +255,7 @@ test('configured color buttons send validated RGB or Kelvin to the fixed light',
     label: 'LED strip', entity: 'light.office', actions: [
       { id: 'set-color', label: 'Apply color', service: 'light.turn_on', input: 'color' },
       { id: 'just-on', label: 'On', service: 'light.turn_on' },
+      { id: 'white-only', label: 'White', service: 'light.turn_on', input: 'white' },
     ],
   }] }] };
   const call = client(await start(t, createApp(setup, {
@@ -266,10 +267,13 @@ test('configured color buttons send validated RGB or Kelvin to the fixed light',
   assert.equal((await call('/api/office/actions/set-color', { kelvin: 3000, color: '#ffffff' }, { cookie })).status, 400);
   assert.equal((await call('/api/office/actions/set-color', { kelvin: 3000, target: 'light.other' }, { cookie })).status, 200);
   assert.equal((await call('/api/office/actions/just-on', { color: '#12a0FF' }, { cookie })).status, 200);
+  assert.equal((await call('/api/office/actions/white-only', { color: '#ffffff' }, { cookie })).status, 400);
+  assert.equal((await call('/api/office/actions/white-only', { kelvin: 3200 }, { cookie })).status, 200);
   assert.deepEqual(calls, [
     ['/api/home_control/v1/light-color/light.office', { rgb_color: [18, 160, 255] }],
     ['/api/home_control/v1/light-color/light.office', { color_temp_kelvin: 3000 }],
     ['/api/home_control/v1/action/light/turn_on/light.office', {}],
+    ['/api/home_control/v1/light-color/light.office', { color_temp_kelvin: 3200 }],
   ]);
   const room = await (await call('/api/office', undefined, { cookie })).json();
   assert.equal(room.cards[0].actions[0].input, 'color');

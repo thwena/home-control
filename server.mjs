@@ -233,7 +233,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           const [state, white] = await Promise.all([
             module.state(card),
             Promise.all(card.actions.map(action =>
-              action.input === 'color' && module.whiteFor && (unlocked || !privateAction(module, card, action))
+              ['color', 'white'].includes(action.input) && module.whiteFor && (unlocked || !privateAction(module, card, action))
                 ? module.whiteFor(card, action) : undefined)),
           ]);
           return { state, white };

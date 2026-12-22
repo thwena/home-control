@@ -145,6 +145,18 @@ function showCards(cards) {
           await refresh();
         }
       };
+      if (action.input === 'white') {
+        if (action.white) {
+          const dialog = whiteDialog(card, action.white, sendAction);
+          node.append(dialog);
+          controls.append(button(action.label, () => dialog.showModal(), true));
+        } else {
+          const unavailable = button(action.label, () => {}, true);
+          unavailable.disabled = true;
+          controls.append(unavailable, element('p', 'White temperature is unavailable for this light.', 'state'));
+        }
+        continue;
+      }
       const triggerButton = button(action.label, async event => {
         if (temperatures.some(({ input }) => !input.reportValidity())) return;
         const values = color ? { color: color.value } : Object.fromEntries(temperatures.map(({ input, key }) =>
