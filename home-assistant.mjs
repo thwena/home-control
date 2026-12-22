@@ -33,7 +33,7 @@ export function createHomeAssistant(env, demo) {
       return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
         && typeof target === 'string' && entity.test(target)
         && (action.service === 'climate.set_temperature' ? action.input === 'temperature'
-          : action.input === undefined || (action.input === 'color' && action.service === 'light.turn_on'))
+          : action.input === undefined || (['color', 'white'].includes(action.input) && action.service === 'light.turn_on'))
         && target.startsWith(action.service.split('.')[0] + '.');
     },
     privateCard: card => sensitive.test(card.entity ?? ''),
@@ -57,7 +57,7 @@ export function createHomeAssistant(env, demo) {
     async execute(card, action, data) {
       const target = action.target ?? card.entity;
       let lightColor;
-      if (action.input === 'color' && 'kelvin' in data) {
+      if (action.input === 'white' || (action.input === 'color' && 'kelvin' in data)) {
         if ('color' in data || !Number.isSafeInteger(data.kelvin) || data.kelvin <= 0) {
           throw new HttpError(400, 'Choose a valid white temperature in Kelvin.');
         }

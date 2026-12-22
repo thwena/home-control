@@ -64,6 +64,34 @@ function temperatureField(card, key, label) {
   return { input, field, key };
 }
 
+function whiteDialog(card, limits, send) {
+  const dialog = element('dialog', null, 'white-dialog');
+  dialog.setAttribute('aria-label', 'White temperature for ' + card.label);
+  const output = element('output');
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = limits.min;
+  slider.max = limits.max;
+  slider.step = '1';
+  slider.value = limits.current ?? Math.round((limits.min + limits.max) / 2);
+  slider.setAttribute('aria-label', 'White temperature in Kelvin');
+  const update = () => { output.value = slider.value + ' K'; };
+  slider.addEventListener('input', update);
+  update();
+  const help = element('div', null, 'white-range-labels');
+  help.append(element('span', 'Warm'), element('span', 'Cool'));
+  const feedback = element('p');
+  feedback.setAttribute('role', 'status');
+  const controls = element('div', null, 'buttons');
+  controls.append(button('Cancel', () => dialog.close(), true), button('Set white', async event => {
+    feedback.textContent = '';
+    if (await send(event.currentTarget, { kelvin: slider.valueAsNumber },
+      error => { feedback.textContent = error; })) dialog.close();
+  }));
+  dialog.append(element('h2', 'White temperature'), output, slider, help, feedback, controls);
+  return dialog;
+}
+
 function showCards(cards) {
   const previous = [...$('cards').children];
   if (previous.length === cards.length && previous.every((node, index) =>
@@ -93,66 +121,62 @@ function showCards(cards) {
         color.className = 'light-color';
         color.setAttribute('aria-label', 'Color for ' + card.label);
       }
-      const whiteMode = color && action.white ? document.createElement('select') : null;
-      const kelvin = whiteMode ? document.createElement('input') : null;
-      if (whiteMode) {
-        whiteMode.className = 'light-mode';
-        whiteMode.setAttribute('aria-label', 'Color mode for ' + card.label);
-        for (const [value, label] of [['rgb', 'Color'], ['white', 'White']]) {
-          const option = element('option', label);
-          option.value = value;
-          whiteMode.append(option);
-        }
-        kelvin.type = 'number';
-        kelvin.className = 'light-kelvin';
-        kelvin.min = action.white.min;
-        kelvin.max = action.white.max;
-        kelvin.step = '1';
-        kelvin.required = true;
-        kelvin.value = action.white.current ?? Math.round((action.white.min + action.white.max) / 2);
-        kelvin.setAttribute('aria-label', 'White temperature in Kelvin for ' + card.label);
-        kelvin.hidden = true;
-        whiteMode.addEventListener('change', () => {
-          const white = whiteMode.value === 'white';
-          color.hidden = white;
-          kelvin.hidden = !white;
-          triggerButton.textContent = white ? 'Set white' : action.label;
-        });
-      }
       let temperatures = [];
       if (action.input === 'temperature' && card.temperature) {
         temperatures = card.temperature.low === undefined
           ? [temperatureField(card, 'target', 'Target')]
           : [temperatureField(card, 'low', 'Heat'), temperatureField(card, 'high', 'Cool')];
       }
-      const triggerButton = button(action.label, async event => {
-        if (temperatures.some(({ input }) => !input.reportValidity())) return;
-        const white = whiteMode?.value === 'white';
-        if (white && !kelvin.reportValidity()) return;
-        if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return;
+      const sendAction = async (trigger, values, showError = notice) => {
+        if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return false;
         const selected = view.room;
-        const trigger = event.currentTarget;
         view.busy = true;
         trigger.disabled = true;
         try {
-          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(white ? { kelvin: kelvin.valueAsNumber } : color ? { color: color.value } : {}), ...Object.fromEntries(temperatures.map(({ input, key }) => [key === 'target' ? 'temperature' : key, input.valueAsNumber])) });
-          for (const { input } of temperatures) delete input.dataset.edited;
-          if (selected === view.room) notice('Sent ' + action.label.toLowerCase() + ' request for ' + card.label + '.');
+          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values });
+          if (selected === view.room) notice('Updated ' + card.label + '.');
+          return true;
         } catch (error) {
-          if (selected === view.room) notice(error.message);
+          if (selected === view.room) showError(error.message);
+          return false;
         } finally {
           view.busy = false;
           trigger.disabled = false;
           await refresh();
         }
+      };
+      if (action.input === 'white') {
+        if (action.white) {
+          const dialog = whiteDialog(card, action.white, sendAction);
+          node.append(dialog);
+          controls.append(button(action.label, () => dialog.showModal(), true));
+        } else {
+          const unavailable = button(action.label, () => {}, true);
+          unavailable.disabled = true;
+          controls.append(unavailable, element('p', 'White temperature is unavailable for this light.', 'state'));
+        }
+        continue;
+      }
+      const triggerButton = button(action.label, async event => {
+        if (temperatures.some(({ input }) => !input.reportValidity())) return;
+        const values = color ? { color: color.value } : Object.fromEntries(temperatures.map(({ input, key }) =>
+          [key === 'target' ? 'temperature' : key, input.valueAsNumber]));
+        if (await sendAction(event.currentTarget, values)) {
+          for (const { input } of temperatures) delete input.dataset.edited;
+        }
       }, true);
       if (action.input === 'temperature' && !temperatures.length) {
         triggerButton.disabled = true;
-        triggerButton.title = 'Thermostat targets are unavailable.';
+        controls.append(element('p', 'Thermostat targets are unavailable. Check the HA state and integration version.', 'state'));
       }
       if (color || temperatures.length) {
         const group = element('div', null, 'color-control');
-        group.append(...(color ? [whiteMode, color, kelvin].filter(Boolean) : temperatures.map(({ field }) => field)), triggerButton);
+        group.append(...(color ? [color] : temperatures.map(({ field }) => field)), triggerButton);
+        if (color && action.white) {
+          const dialog = whiteDialog(card, action.white, sendAction);
+          group.append(button('White', () => dialog.showModal(), true));
+          node.append(dialog);
+        }
         controls.append(group);
       } else {
         controls.append(triggerButton);
