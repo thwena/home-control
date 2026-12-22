@@ -114,3 +114,9 @@ dialog label { color: var(--accent); }
 .color-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .color-control .light-color { width: 44px; height: 44px; padding: .2rem; cursor: pointer; }
 .target-temperature { width: 6rem; }
+
+.color-control .light-color { border-radius: 50%; overflow: hidden; }
+.light-color::-webkit-color-swatch-wrapper { padding: 0; }
+.light-color::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.light-color::-moz-color-swatch { border: 0; border-radius: 50%; }
+.temperature-field { display: grid; gap: .2rem; color: var(--muted); }

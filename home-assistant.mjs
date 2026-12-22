@@ -14,7 +14,11 @@ export function createHomeAssistant(env, demo) {
   const request = demo ? null : upstream(env.HA_URL, env.HOME_CONTROL_HA_INTEGRATION_TOKEN,
     'Home Control Permissions', {
       header: 'X-Home-Control-Token',
-      errors: { 403: 'Home Control Permissions does not allow this entity or action.' },
+      errors: {
+        400: 'Home Assistant rejected the requested value.',
+        403: 'Home Control Permissions does not allow this entity or action.',
+        409: 'The thermostat targets changed or are unavailable. Refresh and try again.',
+      },
     });
   const demoStates = new Map([
     ['light.office', 'off'], ['light.kitchen', 'on'], ['media_player.kitchen', 'paused'],
@@ -55,8 +59,17 @@ export function createHomeAssistant(env, demo) {
         }
         rgb = data.color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16));
       }
-      if (action.input === 'temperature' && !Number.isFinite(data.temperature)) {
-        throw new HttpError(400, 'Enter a valid target temperature.');
+      let setpoint;
+      if (action.input === 'temperature') {
+        if ('low' in data || 'high' in data) {
+          if (!Number.isFinite(data.low) || !Number.isFinite(data.high) || data.low >= data.high) {
+            throw new HttpError(400, 'Set a heating target below the cooling target.');
+          }
+          setpoint = { target_temp_low: data.low, target_temp_high: data.high };
+        } else {
+          if (!Number.isFinite(data.temperature)) throw new HttpError(400, 'Enter a valid target temperature.');
+          setpoint = { temperature: data.temperature };
+        }
       }
       if (demo) {
         if (rgb) demoStates.set(target, 'on');
@@ -68,7 +81,7 @@ export function createHomeAssistant(env, demo) {
       const [domain, service] = action.service.split('.');
       if (rgb) await request('/api/home_control/v1/light-color/' + target, { rgb_color: rgb });
       else if (action.input === 'temperature') {
-        await request('/api/home_control/v1/climate-temperature/' + target, { temperature: data.temperature });
+        await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
       } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
       stateRequests.delete(target);
       if (card.entity) stateRequests.delete(card.entity);

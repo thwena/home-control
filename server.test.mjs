@@ -31,6 +31,7 @@ function client(base) {
 test('demo serves dashboard, updates states, protects actions and enforces confirmation', async t => {
   const setup = structuredClone(config);
   setup.rooms[0].recipes = true;
+  setup.rooms[0].cards.push({ label: 'Lights Off', actions: [] });
   setup.rooms[0].cards.push({ label: 'Display unlock only', actions: [
     { id: 'display-unlock-only', label: 'Unlock', service: 'script.turn_on', target: 'script.unlock_display' },
   ] });
@@ -355,7 +356,12 @@ test('temperature control uses only the configured climate target', async t => {
   assert.equal(room.protected, false);
   assert.equal((await call('/api/kitchen/actions/set', { temperature: '72' }, { cookie })).status, 400);
   assert.equal((await call('/api/kitchen/actions/set', { temperature: 72, target: 'climate.other' }, { cookie })).status, 200);
-  assert.deepEqual(calls, [['/api/home_control/v1/climate-temperature/climate.living_room_living_room', { temperature: 72 }]]);
+  assert.equal((await call('/api/kitchen/actions/set', { low: 78, high: 68 }, { cookie })).status, 400);
+  assert.equal((await call('/api/kitchen/actions/set', { low: 68, high: 76, target: 'climate.other' }, { cookie })).status, 200);
+  assert.deepEqual(calls, [
+    ['/api/home_control/v1/climate-temperature/climate.living_room_living_room', { temperature: 72 }],
+    ['/api/home_control/v1/climate-temperature/climate.living_room_living_room', { target_temp_low: 68, target_temp_high: 76 }],
+  ]);
 });
 
 test('opt-in room import preserves editor rooms and does not re-add a removed import', t => {

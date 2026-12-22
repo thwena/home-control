@@ -97,8 +97,7 @@ function move(items, from, to) {
   render();
 }
 
-function remove(items, index, label) {
-  if (!window.confirm('Remove ' + label + ' from the draft?')) return;
+function remove(items, index) {
   items.splice(index, 1);
   dirty = true;
   render();
@@ -109,7 +108,7 @@ function order(items, index, label) {
   const down = control('Move down', () => move(items, index, index + 1));
   up.disabled = index === 0;
   down.disabled = index === items.length - 1;
-  return row(up, down, control('Remove', () => remove(items, index, label)));
+  return row(up, down, control('Remove ' + label, () => remove(items, index)));
 }
 
 function uniqueId(existing, prefix) {
@@ -153,7 +152,7 @@ function renderAction(card, action, index, display) {
       })));
   }
   article.append(row(checkbox('Require PIN', action, 'private'), checkbox('Confirm action', action, 'confirm')));
-  article.append(order(card.actions, index, action.label || 'button'));
+  article.append(order(card.actions, index, 'button'));
   return article;
 }
 
@@ -194,14 +193,14 @@ function renderCard(room, card, index) {
       : { id, label: '', service: 'light.turn_on' });
     dirty = true;
     render();
-  })), order(room.cards, index, card.label || 'card'));
+  })), order(room.cards, index, 'card'));
   return article;
 }
 
 function render() {
   selected = Math.min(selected, rooms.length - 1);
   const room = rooms[selected];
-  const removeRoom = control('Remove room', () => remove(rooms, selected, room.name));
+  const removeRoom = control('Remove room', () => remove(rooms, selected));
   removeRoom.disabled = rooms.length === 1;
   $('room').replaceChildren(
     row(choose('Room', rooms.map((entry, index) => [String(index), entry.name || entry.id]), String(selected),

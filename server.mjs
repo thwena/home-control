@@ -227,7 +227,8 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
 
       if (method === 'GET' && !route) {
         const visible = room.cards.map(card => ({ card, module: modules.get(moduleId(card)) }))
-          .filter(({ card, module }) => unlocked || !requiresCardAccess(module, card));
+          .filter(({ card, module }) => (card.actions.length || card.entity || card.display)
+            && (unlocked || !requiresCardAccess(module, card)));
         const states = await Promise.all(visible.map(({ card, module }) => module.state(card)));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
         const cards = visible.flatMap(({ card, module }, index) => {
