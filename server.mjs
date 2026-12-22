@@ -32,6 +32,11 @@ function privateAction(module, card, action) {
   return privateCard(module, card) || action.private || module.sensitive(action);
 }
 
+function requiresCardAccess(module, card) {
+  return privateCard(module, card) || (card.actions.length > 0 &&
+    card.actions.every(action => privateAction(module, card, action)));
+}
+
 function validate(rooms, modules, pin, demo) {
   if (!Array.isArray(rooms) || !rooms.length) throw Error('Configure at least one room.');
   const roomIds = new Set();
@@ -204,27 +209,30 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
 
       if (method === 'GET' && !route) {
         const visible = room.cards.map(card => ({ card, module: modules.get(moduleId(card)) }))
-          .filter(({ card, module }) => unlocked === Boolean(privateCard(module, card)) ||
-            (unlocked && card.actions.some(action => privateAction(module, card, action))));
-        const cards = await Promise.all(visible.map(async ({ card, module }) => ({
-          label: card.label,
-          kind: card.kind ?? 'device',
-          state: await module.state(card),
-          actions: card.actions.filter(action => unlocked === Boolean(privateAction(module, card, action)))
-            .map(action => ({
-              id: action.id, label: action.label,
-              confirm: Boolean(action.confirm || module.sensitive(action)),
-            })),
-        })));
+          .filter(({ card, module }) => unlocked || !requiresCardAccess(module, card));
+        const states = await Promise.all(visible.map(({ card, module }) => module.state(card)));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
+        const cards = visible.flatMap(({ card, module }, index) => {
+          if (!stillUnlocked && requiresCardAccess(module, card)) return [];
+          return [{
+            label: card.label,
+            kind: card.kind ?? 'device',
+            state: states[index],
+            actions: card.actions.filter(action => stillUnlocked || !privateAction(module, card, action))
+              .map(action => ({
+                id: action.id, label: action.label,
+                confirm: Boolean(action.confirm || module.sensitive(action)),
+              })),
+          }];
+        });
         return json(200, {
           unlocked: stillUnlocked,
           expires: stillUnlocked ? session.expires : null,
           protected: Boolean(pin && room.cards.some(card =>
             privateCard(modules.get(moduleId(card)), card) ||
             card.actions.some(action => privateAction(modules.get(moduleId(card)), card, action)))),
-          recipes: Boolean(!unlocked && room.recipes && (mealie || demo)),
-          cards: unlocked && !stillUnlocked ? [] : cards,
+          recipes: Boolean(room.recipes && (mealie || demo)),
+          cards,
         });
       }
 
