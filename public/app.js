@@ -43,7 +43,8 @@ function stateLabel(card) {
 
 function cardLayout(card) {
   const t = card.temperature;
-  return JSON.stringify([card.label, card.actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  const actions = card.actions.map(({ white, ...action }) => [action, white?.min, white?.max]);
+  return JSON.stringify([card.label, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -92,6 +93,32 @@ function showCards(cards) {
         color.className = 'light-color';
         color.setAttribute('aria-label', 'Color for ' + card.label);
       }
+      const whiteMode = color && action.white ? document.createElement('select') : null;
+      const kelvin = whiteMode ? document.createElement('input') : null;
+      if (whiteMode) {
+        whiteMode.className = 'light-mode';
+        whiteMode.setAttribute('aria-label', 'Color mode for ' + card.label);
+        for (const [value, label] of [['rgb', 'Color'], ['white', 'White']]) {
+          const option = element('option', label);
+          option.value = value;
+          whiteMode.append(option);
+        }
+        kelvin.type = 'number';
+        kelvin.className = 'light-kelvin';
+        kelvin.min = action.white.min;
+        kelvin.max = action.white.max;
+        kelvin.step = '1';
+        kelvin.required = true;
+        kelvin.value = action.white.current ?? Math.round((action.white.min + action.white.max) / 2);
+        kelvin.setAttribute('aria-label', 'White temperature in Kelvin for ' + card.label);
+        kelvin.hidden = true;
+        whiteMode.addEventListener('change', () => {
+          const white = whiteMode.value === 'white';
+          color.hidden = white;
+          kelvin.hidden = !white;
+          triggerButton.textContent = white ? 'Set white' : action.label;
+        });
+      }
       let temperatures = [];
       if (action.input === 'temperature' && card.temperature) {
         temperatures = card.temperature.low === undefined
@@ -100,13 +127,15 @@ function showCards(cards) {
       }
       const triggerButton = button(action.label, async event => {
         if (temperatures.some(({ input }) => !input.reportValidity())) return;
+        const white = whiteMode?.value === 'white';
+        if (white && !kelvin.reportValidity()) return;
         if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return;
         const selected = view.room;
         const trigger = event.currentTarget;
         view.busy = true;
         trigger.disabled = true;
         try {
-          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(color ? { color: color.value } : {}), ...Object.fromEntries(temperatures.map(({ input, key }) => [key === 'target' ? 'temperature' : key, input.valueAsNumber])) });
+          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(white ? { kelvin: kelvin.valueAsNumber } : color ? { color: color.value } : {}), ...Object.fromEntries(temperatures.map(({ input, key }) => [key === 'target' ? 'temperature' : key, input.valueAsNumber])) });
           for (const { input } of temperatures) delete input.dataset.edited;
           if (selected === view.room) notice('Sent ' + action.label.toLowerCase() + ' request for ' + card.label + '.');
         } catch (error) {
@@ -123,7 +152,7 @@ function showCards(cards) {
       }
       if (color || temperatures.length) {
         const group = element('div', null, 'color-control');
-        group.append(...(color ? [color] : temperatures.map(({ field }) => field)), triggerButton);
+        group.append(...(color ? [whiteMode, color, kelvin].filter(Boolean) : temperatures.map(({ field }) => field)), triggerButton);
         controls.append(group);
       } else {
         controls.append(triggerButton);

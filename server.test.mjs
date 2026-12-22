@@ -239,14 +239,14 @@ test('editor requires pairing and its own password, validates saves and persists
   assert.equal((await restarted('/api/editor/rooms', undefined, headers)).status, 401);
 });
 
-test('configured color buttons send only a validated RGB value to the fixed light', async t => {
+test('configured color buttons send validated RGB or Kelvin to the fixed light', async t => {
   const calls = [];
   const remote = await start(t, createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     if (request.method === 'POST') calls.push([request.url, JSON.parse(Buffer.concat(chunks))]);
     response.setHeader('Content-Type', 'application/json');
-    response.end('{"state":"on"}');
+    response.end('{"state":"on","white":{"min":2200,"max":6500,"current":3500}}');
   }));
   const devices = openDevices(':memory:');
   t.after(() => devices.close());
@@ -262,13 +262,18 @@ test('configured color buttons send only a validated RGB value to the fixed ligh
   }, devices)));
   assert.equal((await call('/api/office/actions/set-color', { color: '#xxyyzz' }, { cookie })).status, 400);
   assert.equal((await call('/api/office/actions/set-color', { color: '#12a0FF', target: 'light.other' }, { cookie })).status, 200);
+  assert.equal((await call('/api/office/actions/set-color', { kelvin: 3000.5 }, { cookie })).status, 400);
+  assert.equal((await call('/api/office/actions/set-color', { kelvin: 3000, color: '#ffffff' }, { cookie })).status, 400);
+  assert.equal((await call('/api/office/actions/set-color', { kelvin: 3000, target: 'light.other' }, { cookie })).status, 200);
   assert.equal((await call('/api/office/actions/just-on', { color: '#12a0FF' }, { cookie })).status, 200);
   assert.deepEqual(calls, [
     ['/api/home_control/v1/light-color/light.office', { rgb_color: [18, 160, 255] }],
+    ['/api/home_control/v1/light-color/light.office', { color_temp_kelvin: 3000 }],
     ['/api/home_control/v1/action/light/turn_on/light.office', {}],
   ]);
   const room = await (await call('/api/office', undefined, { cookie })).json();
   assert.equal(room.cards[0].actions[0].input, 'color');
+  assert.deepEqual(room.cards[0].actions[0].white, { min: 2200, max: 6500, current: 3500 });
 });
 
 test('room codes and sessions are bound to their room URL', async t => {

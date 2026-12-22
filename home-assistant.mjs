@@ -17,7 +17,7 @@ export function createHomeAssistant(env, demo) {
       errors: {
         400: 'Home Assistant rejected the requested value.',
         403: 'Home Control Permissions does not allow this entity or action.',
-        409: 'The thermostat targets changed or are unavailable. Refresh and try again.',
+        409: 'The requested setting is unavailable. Refresh and try again.',
       },
     });
   const demoStates = new Map([
@@ -45,19 +45,28 @@ export function createHomeAssistant(env, demo) {
       const cached = stateRequests.get(id);
       if (cached && Date.now() < cached.expires) return cached.result;
       const result = request('/api/home_control/v1/state/' + id)
-        .then(data => data.temperature ? { state: data.state ?? 'unknown', temperature: data.temperature }
+        .then(data => data.temperature || data.white ? data
           : data.state ?? 'unknown').catch(() => 'unavailable');
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
+    async whiteFor(card, action) {
+      const state = await this.state({ entity: action.target ?? card.entity });
+      return state?.white;
+    },
     async execute(card, action, data) {
       const target = action.target ?? card.entity;
-      let rgb;
-      if (action.input === 'color') {
+      let lightColor;
+      if (action.input === 'color' && 'kelvin' in data) {
+        if ('color' in data || !Number.isSafeInteger(data.kelvin) || data.kelvin <= 0) {
+          throw new HttpError(400, 'Choose a valid white temperature in Kelvin.');
+        }
+        lightColor = { color_temp_kelvin: data.kelvin };
+      } else if (action.input === 'color') {
         if (typeof data.color !== 'string' || !hexColor.test(data.color) || data.color.length !== 7) {
           throw new HttpError(400, 'Choose a valid light color.');
         }
-        rgb = data.color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16));
+        lightColor = { rgb_color: data.color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16)) };
       }
       let setpoint;
       if (action.input === 'temperature') {
@@ -72,14 +81,14 @@ export function createHomeAssistant(env, demo) {
         }
       }
       if (demo) {
-        if (rgb) demoStates.set(target, 'on');
+        if (lightColor) demoStates.set(target, 'on');
         if (action.demoState) demoStates.set(target, action.demoState);
         if (action.service === 'light.toggle') demoStates.set(target, demoStates.get(target) === 'on' ? 'off' : 'on');
         return;
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
       const [domain, service] = action.service.split('.');
-      if (rgb) await request('/api/home_control/v1/light-color/' + target, { rgb_color: rgb });
+      if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
       else if (action.input === 'temperature') {
         await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
       } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
