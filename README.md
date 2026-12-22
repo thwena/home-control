@@ -167,3 +167,22 @@ for the same light. The broker accepts RGB for that one approved entity.
 ## Mealie module
 
 Enable **Show recipes** on a room in **Edit rooms** and configure the Mealie URL and token. The module searches and displays recipes without changing them. Existing rooms with `recipes: true` continue to work.
+
+## Master dashboard and room kiosks
+
+Open the root URL for the master dashboard with room tabs and **Edit rooms**,
+or open `/room/<room-id>` for a dedicated room kiosk. A room pairing only
+allows that room, including its API. The master and room URLs have separate
+pairings, even in the same browser. Existing pairings retain master access
+during upgrade. Use `node devices.mjs list` and `revoke DEVICE_ID` to remove
+old test enrollments when needed.
+
+Generate a code and enter it on the matching URL:
+
+```sh
+# https://home-control.thwena.com/
+sudo docker exec home-control node devices.mjs pair "Master browser"
+
+# https://home-control.thwena.com/room/office
+sudo docker exec home-control node devices.mjs pair "Office kiosk" --room office
+```

@@ -1,4 +1,6 @@
 const $ = id => document.getElementById(id);
+const roomPath = /^\/room\/[a-z0-9][a-z0-9_-]*\/?$/.test(location.pathname) ? location.pathname.replace(/\/$/, '') : '';
+if (roomPath) document.querySelector('.brand').href = roomPath;
 const view = { generation: 0, room: null, unlocked: false, busy: false, expires: null };
 const icons = { light: 'Light', audio: 'Audio', access: 'Access', power: 'Power', display: 'Display' };
 
@@ -17,7 +19,7 @@ function button(label, callback, secondary = false) {
 }
 
 async function api(path, body) {
-  const response = await fetch('/api/' + path, body && {
+  const response = await fetch(roomPath + '/api/' + path, body && {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json();
@@ -218,7 +220,7 @@ $('pair-form').addEventListener('submit', async event => {
 });
 
 try {
-  const { rooms, demo, editor } = await api('rooms');
+  const { rooms, demo, editor, scoped } = await api('rooms');
   $('edit-rooms').hidden = !editor;
   $('demo').hidden = !demo;
   const navigate = () => {
@@ -227,7 +229,7 @@ try {
       return;
     }
     ++recipeRequest;
-    view.room = rooms.find(room => '#' + room.id === location.hash) ?? rooms[0];
+    view.room = scoped ? rooms[0] : rooms.find(room => '#' + room.id === location.hash) ?? rooms[0];
     view.expires = null;
     view.unlocked = false;
     $('access').hidden = true;
@@ -242,12 +244,12 @@ try {
     notice('');
     void refresh();
   };
-  $('rooms').append(...rooms.map(room => {
+  if (!scoped) $('rooms').append(...rooms.map(room => {
     const link = element('a', room.name);
     link.href = '#' + room.id;
     return link;
   }));
-  window.addEventListener('hashchange', navigate);
+  if (!scoped) window.addEventListener('hashchange', navigate);
   navigate();
   setInterval(() => {
     if (view.expires && view.expires <= Date.now()) {
