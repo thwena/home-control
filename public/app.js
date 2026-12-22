@@ -33,21 +33,30 @@ function notice(text) {
   $('notice').hidden = !text;
 }
 
+function stateLabel(card) {
+  if (!card.temperature) return card.state;
+  const { current, target, unit } = card.temperature;
+  const currentLabel = Number.isFinite(current) ? 'Current ' + current + ' ' + unit + ' · ' : '';
+  return currentLabel + 'Target ' + target + ' ' + unit;
+}
+
 function showCards(cards) {
   const previous = [...$('cards').children];
   if (previous.length === cards.length && previous.every((node, index) =>
-    node.dataset.layout === JSON.stringify([cards[index].label, cards[index].actions]))) {
+    node.dataset.layout === JSON.stringify([cards[index].label, cards[index].actions, cards[index].temperature?.min, cards[index].temperature?.max, cards[index].temperature?.unit]))) {
     previous.forEach((node, index) => {
       const output = node.querySelector('.state');
-      if (output && output.textContent !== cards[index].state) output.textContent = cards[index].state;
+      if (output) output.textContent = stateLabel(cards[index]);
+      const input = node.querySelector('.target-temperature');
+      if (input && !input.matches(':focus') && !input.dataset.edited) input.value = cards[index].temperature.target;
     });
     return;
   }
   $('cards').replaceChildren(...cards.map(card => {
     const node = element('article', null, 'card');
-    node.dataset.layout = JSON.stringify([card.label, card.actions]);
+    node.dataset.layout = JSON.stringify([card.label, card.actions, card.temperature?.min, card.temperature?.max, card.temperature?.unit]);
     node.append(element('p', icons[card.kind] ?? 'Device', 'kind'), element('h2', card.label));
-    if (card.state !== null) node.append(element('p', card.state, 'state'));
+    if (card.state !== null) node.append(element('p', stateLabel(card), 'state'));
     const controls = element('div', null, 'buttons');
     for (const action of card.actions) {
       const color = action.input === 'color' ? document.createElement('input') : null;
@@ -57,14 +66,28 @@ function showCards(cards) {
         color.className = 'light-color';
         color.setAttribute('aria-label', 'Color for ' + card.label);
       }
+      const temperature = action.input === 'temperature' && card.temperature ? document.createElement('input') : null;
+      if (temperature) {
+        temperature.type = 'number';
+        temperature.className = 'target-temperature';
+        temperature.min = card.temperature.min;
+        temperature.max = card.temperature.max;
+        temperature.step = 'any';
+        temperature.required = true;
+        temperature.value = card.temperature.target;
+        temperature.setAttribute('aria-label', 'Target temperature for ' + card.label + ' in ' + card.temperature.unit);
+        temperature.addEventListener('input', () => { temperature.dataset.edited = 'true'; });
+      }
       const triggerButton = button(action.label, async event => {
+        if (temperature && !temperature.reportValidity()) return;
         if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return;
         const selected = view.room;
         const trigger = event.currentTarget;
         view.busy = true;
         trigger.disabled = true;
         try {
-          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(color ? { color: color.value } : {}) });
+          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(color ? { color: color.value } : {}), ...(temperature ? { temperature: temperature.valueAsNumber } : {}) });
+          if (temperature) delete temperature.dataset.edited;
           if (selected === view.room) notice('Sent ' + action.label.toLowerCase() + ' request for ' + card.label + '.');
         } catch (error) {
           if (selected === view.room) notice(error.message);
@@ -74,9 +97,13 @@ function showCards(cards) {
           await refresh();
         }
       }, true);
-      if (color) {
+      if (action.input === 'temperature' && !temperature) {
+        triggerButton.disabled = true;
+        triggerButton.title = 'A thermostat single setpoint must be available.';
+      }
+      if (color || temperature) {
         const group = element('div', null, 'color-control');
-        group.append(color, triggerButton);
+        group.append(color ?? temperature, triggerButton);
         controls.append(group);
       } else {
         controls.append(triggerButton);

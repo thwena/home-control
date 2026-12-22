@@ -5,27 +5,54 @@ import { HttpError } from './http-client.mjs';
 const lifetime = 15 * 60_000;
 const revision = rooms => createHash('sha256').update(JSON.stringify(rooms)).digest('hex');
 
-export function loadRooms(path, fallback) {
-  if (!path) return fallback;
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')).rooms;
-  } catch (error) {
-    if (error.code === 'ENOENT') return fallback;
-    throw error;
+export function loadRooms(path, fallback, imports = []) {
+  let saved;
+  if (path) {
+    try {
+      saved = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
+  const imported = new Set(saved?.imported ?? []);
+  const rooms = saved ? saved.rooms : fallback;
+  for (const id of imports) {
+    if (imported.has(id)) continue;
+    const source = fallback.find(room => room.id === id);
+    if (!source) throw Error('Room import does not exist in inventory: ' + id);
+    if (saved) {
+      const room = rooms.find(room => room.id === id);
+      if (!room) rooms.push(source);
+      else {
+        if (source.recipes) room.recipes = true;
+        for (const card of source.cards) {
+          const existing = room.cards.find(entry => card.entity && entry.entity === card.entity &&
+            (entry.module ?? 'home-assistant') === (card.module ?? 'home-assistant'));
+          if (!existing) room.cards.push(card);
+          else for (const action of card.actions) {
+            if (!existing.actions.some(entry => entry.id === action.id ||
+                (entry.service === action.service && entry.input === action.input &&
+                  (entry.target ?? existing.entity) === (action.target ?? card.entity)))) existing.actions.push(action);
+          }
+        }
+      }
+    }
+    imported.add(id);
+  }
+  return { rooms, imported: [...imported] };
 }
 
-function saveRooms(path, rooms) {
+function saveRooms(path, rooms, imported) {
   const temp = path + '.' + randomBytes(8).toString('hex') + '.tmp';
   try {
-    writeFileSync(temp, JSON.stringify({ rooms }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(temp, JSON.stringify({ rooms, imported }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     renameSync(temp, path);
   } finally {
     rmSync(temp, { force: true });
   }
 }
 
-export function createRoomEditor({ password, path, validate, getRooms, updateRooms, readBody, same, catalog }) {
+export function createRoomEditor({ password, path, imported, validate, getRooms, updateRooms, readBody, same, catalog }) {
   if (!password) return null;
   if (password.length < 16) throw Error('Set an editor password of at least 16 characters.');
   const sessions = new Map();
@@ -79,7 +106,7 @@ export function createRoomEditor({ password, path, validate, getRooms, updateRoo
       throw new HttpError(400, error.message);
     }
     if (!path) throw new HttpError(503, 'Room storage is not configured.');
-    saveRooms(path, data.rooms);
+    saveRooms(path, data.rooms, imported);
     updateRooms(data.rooms);
     return json(200, { revision: revision(data.rooms) });
   };

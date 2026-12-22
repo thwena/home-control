@@ -4,7 +4,7 @@ export const haServices = [
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off',
   'media_player.media_play', 'media_player.media_pause',
   'media_player.volume_up', 'media_player.volume_down',
-  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on',
+  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'climate.set_temperature',
 ];
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
@@ -28,7 +28,8 @@ export function createHomeAssistant(env, demo) {
       const target = action.target ?? card.entity;
       return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
         && typeof target === 'string' && entity.test(target)
-        && (action.input === undefined || (action.input === 'color' && action.service === 'light.turn_on'))
+        && (action.service === 'climate.set_temperature' ? action.input === 'temperature'
+          : action.input === undefined || (action.input === 'color' && action.service === 'light.turn_on'))
         && target.startsWith(action.service.split('.')[0] + '.');
     },
     privateCard: card => sensitive.test(card.entity ?? ''),
@@ -40,7 +41,8 @@ export function createHomeAssistant(env, demo) {
       const cached = stateRequests.get(id);
       if (cached && Date.now() < cached.expires) return cached.result;
       const result = request('/api/home_control/v1/state/' + id)
-        .then(data => data.state ?? 'unknown').catch(() => 'unavailable');
+        .then(data => data.temperature ? { state: data.state ?? 'unknown', temperature: data.temperature }
+          : data.state ?? 'unknown').catch(() => 'unavailable');
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
@@ -53,6 +55,9 @@ export function createHomeAssistant(env, demo) {
         }
         rgb = data.color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16));
       }
+      if (action.input === 'temperature' && !Number.isFinite(data.temperature)) {
+        throw new HttpError(400, 'Enter a valid target temperature.');
+      }
       if (demo) {
         if (rgb) demoStates.set(target, 'on');
         if (action.demoState) demoStates.set(target, action.demoState);
@@ -62,7 +67,9 @@ export function createHomeAssistant(env, demo) {
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
       const [domain, service] = action.service.split('.');
       if (rgb) await request('/api/home_control/v1/light-color/' + target, { rgb_color: rgb });
-      else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
+      else if (action.input === 'temperature') {
+        await request('/api/home_control/v1/climate-temperature/' + target, { temperature: data.temperature });
+      } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
       stateRequests.delete(target);
       if (card.entity) stateRequests.delete(card.entity);
     },

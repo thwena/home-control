@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDevices } from './devices.mjs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createApp } from './server.mjs';
+import { loadRooms } from './room-editor.mjs';
 
 const config = JSON.parse(readFileSync(new URL('config.example.json', import.meta.url)));
 const origin = 'http://localhost:8080';
@@ -327,4 +328,44 @@ test('old pairing storage migrates without elevating new room devices', t => {
   assert.equal(legacyReader.prepare('SELECT id FROM device WHERE hash = ?')
     .get(createHash('sha256').update(scoped).digest('hex')), undefined);
   legacyReader.close();
+});
+
+test('temperature control uses only the configured climate target', async t => {
+  const calls = [];
+  const thermostat = await start(t, createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (request.method === 'POST') calls.push([request.url, JSON.parse(Buffer.concat(chunks))]);
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ state: 'heat', temperature: { min: 50, max: 85, target: 69, current: 67, unit: '°F' } }));
+  }));
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Master browser'));
+  const config = { rooms: [{ id: 'kitchen', name: 'Kitchen', cards: [{
+    label: 'Living Room', entity: 'climate.living_room_living_room',
+    actions: [{ id: 'set', label: 'Set temperature', service: 'climate.set_temperature', input: 'temperature' }],
+  }] }] };
+  const call = client(await start(t, createApp(config, {
+    HA_URL: thermostat, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'scoped-token',
+  }, devices)));
+  const room = await (await call('/api/kitchen', undefined, { cookie })).json();
+  assert.equal(room.cards[0].temperature.target, 69);
+  assert.equal(room.cards[0].actions[0].confirm, false);
+  assert.equal(room.protected, false);
+  assert.equal((await call('/api/kitchen/actions/set', { temperature: '72' }, { cookie })).status, 400);
+  assert.equal((await call('/api/kitchen/actions/set', { temperature: 72, target: 'climate.other' }, { cookie })).status, 200);
+  assert.deepEqual(calls, [['/api/home_control/v1/climate-temperature/climate.living_room_living_room', { temperature: 72 }]]);
+});
+
+test('opt-in room import preserves editor rooms and does not re-add a removed import', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'home-control-import-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = join(folder, 'rooms.json');
+  const office = { id: 'office', name: 'Edited Office', cards: [] };
+  const kitchen = { id: 'kitchen', name: 'Kitchen', recipes: true, cards: [] };
+  writeFileSync(file, JSON.stringify({ rooms: [office] }));
+  assert.deepEqual(loadRooms(file, [kitchen], ['kitchen']), { rooms: [office, kitchen], imported: ['kitchen'] });
+  writeFileSync(file, JSON.stringify({ rooms: [office], imported: ['kitchen'] }));
+  assert.deepEqual(loadRooms(file, [kitchen], ['kitchen']), { rooms: [office], imported: ['kitchen'] });
 });
