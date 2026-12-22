@@ -152,3 +152,18 @@ redeploys. Display targets and credentials still come from deployment configurat
 Back up the data directory to keep both pairing and room edits. To return to
 inventory-managed rooms, stop the service and move the room override out of
 the data directory before restarting.
+
+## LED light colors
+
+In **Edit rooms**, add a Home Assistant button with action `light.turn_on`
+and select **Color picker with Apply button** under **Light control**. Use a
+color-capable `light.*` entity. The layout configuration equivalent is
+`"input": "color"` on that action. Changing the picker selects a color locally.
+Press the button to send it and turn the light on.
+
+Install Home Control Permissions 0.3.2 or later and grant `light.turn_on`
+for the same light. The broker accepts RGB for that one approved entity.
+
+## Mealie module
+
+Enable **Show recipes** on a room in **Edit rooms** and configure the Mealie URL and token. The module searches and displays recipes without changing them. Existing rooms with `recipes: true` continue to work.

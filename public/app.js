@@ -48,14 +48,21 @@ function showCards(cards) {
     if (card.state !== null) node.append(element('p', card.state, 'state'));
     const controls = element('div', null, 'buttons');
     for (const action of card.actions) {
-      controls.append(button(action.label, async event => {
+      const color = action.input === 'color' ? document.createElement('input') : null;
+      if (color) {
+        color.type = 'color';
+        color.value = '#ffffff';
+        color.className = 'light-color';
+        color.setAttribute('aria-label', 'Color for ' + card.label);
+      }
+      const triggerButton = button(action.label, async event => {
         if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return;
         const selected = view.room;
         const trigger = event.currentTarget;
         view.busy = true;
         trigger.disabled = true;
         try {
-          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm });
+          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...(color ? { color: color.value } : {}) });
           if (selected === view.room) notice('Sent ' + action.label.toLowerCase() + ' request for ' + card.label + '.');
         } catch (error) {
           if (selected === view.room) notice(error.message);
@@ -64,7 +71,14 @@ function showCards(cards) {
           trigger.disabled = false;
           await refresh();
         }
-      }, true));
+      }, true);
+      if (color) {
+        const group = element('div', null, 'color-control');
+        group.append(color, triggerButton);
+        controls.append(group);
+      } else {
+        controls.append(triggerButton);
+      }
     }
     node.append(controls);
     return node;

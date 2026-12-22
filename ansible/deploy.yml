@@ -18,6 +18,7 @@
       - http-client.mjs
       - home-assistant.mjs
       - home-display.mjs
+      - mealie.mjs
       - room-editor.mjs
       - public/editor.html
       - public/editor.js

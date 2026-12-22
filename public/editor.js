@@ -134,9 +134,22 @@ function renderAction(card, action, index, display) {
     const choices = new Set([...catalog.haServices, action.service].filter(Boolean));
     article.append(row(
       choose('HA action', [...choices].map(service => [service, service]), action.service,
-        value => { action.service = value; dirty = true; }),
+        value => {
+          action.service = value;
+          if (value !== 'light.turn_on') delete action.input;
+          dirty = true;
+          render();
+        }),
       textField(card.entity ? 'Target override' : 'Target entity ID', action, 'target'),
     ));
+  }
+  if (!display && action.service === 'light.turn_on') {
+    article.append(row(choose('Light control', [['', 'Button only'], ['color', 'Color picker with Apply button']],
+      action.input ?? '', value => {
+        if (value) action.input = value;
+        else delete action.input;
+        dirty = true;
+      })));
   }
   article.append(row(checkbox('Require PIN', action, 'private'), checkbox('Confirm action', action, 'confirm')));
   article.append(order(card.actions, index, action.label || 'button'));

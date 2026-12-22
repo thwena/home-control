@@ -234,3 +234,35 @@ test('editor requires pairing and its own password, validates saves and persists
   assert.equal(current.rooms[0].name, 'Updated Office');
   assert.equal((await restarted('/api/editor/rooms', undefined, headers)).status, 401);
 });
+
+test('configured color buttons send only a validated RGB value to the fixed light', async t => {
+  const calls = [];
+  const remote = await start(t, createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (request.method === 'POST') calls.push([request.url, JSON.parse(Buffer.concat(chunks))]);
+    response.setHeader('Content-Type', 'application/json');
+    response.end('{"state":"on"}');
+  }));
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Color browser'));
+  const setup = { rooms: [{ id: 'office', name: 'Office', cards: [{
+    label: 'LED strip', entity: 'light.office', actions: [
+      { id: 'set-color', label: 'Apply color', service: 'light.turn_on', input: 'color' },
+      { id: 'just-on', label: 'On', service: 'light.turn_on' },
+    ],
+  }] }] };
+  const call = client(await start(t, createApp(setup, {
+    HA_URL: remote, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'scoped-token',
+  }, devices)));
+  assert.equal((await call('/api/office/actions/set-color', { color: '#xxyyzz' }, { cookie })).status, 400);
+  assert.equal((await call('/api/office/actions/set-color', { color: '#12a0FF', target: 'light.other' }, { cookie })).status, 200);
+  assert.equal((await call('/api/office/actions/just-on', { color: '#12a0FF' }, { cookie })).status, 200);
+  assert.deepEqual(calls, [
+    ['/api/home_control/v1/light-color/light.office', { rgb_color: [18, 160, 255] }],
+    ['/api/home_control/v1/action/light/turn_on/light.office', {}],
+  ]);
+  const room = await (await call('/api/office', undefined, { cookie })).json();
+  assert.equal(room.cards[0].actions[0].input, 'color');
+});
