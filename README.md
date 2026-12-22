@@ -186,3 +186,16 @@ sudo docker exec home-control node devices.mjs pair "Master browser"
 # https://home-control.thwena.com/room/office
 sudo docker exec home-control node devices.mjs pair "Office kiosk" --room office
 ```
+
+## Brightness and room presets
+
+For a dimmable light, set an action to `light.turn_on` and choose
+**Brightness slider** in **Edit rooms**. Home Control Permissions 0.3.7
+provides brightness using the existing state-read and `light.turn_on`
+grants. The slider applies on **Set brightness** and accepts 1–100%.
+
+Create a named scene or script in Home Assistant for each preset, then put
+its entity on a room action using `scene.turn_on` or `script.turn_on`.
+For example, a Kitchen **Cooking** scene can set task lights to bright white,
+and **Evening** can dim them. Grant the exact action and entity in Home Control
+Permissions. Script buttons retain the existing PIN and confirmation rules.
