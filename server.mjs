@@ -230,18 +230,20 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           .filter(({ card, module }) => (card.actions.length || card.entity || card.display)
             && (unlocked || !requiresCardAccess(module, card)));
         const details = await Promise.all(visible.map(async ({ card, module }) => {
-          const [state, white] = await Promise.all([
+          const [state, actionDetails] = await Promise.all([
             module.state(card),
-            Promise.all(card.actions.map(action =>
-              ['color', 'white'].includes(action.input) && module.whiteFor && (unlocked || !privateAction(module, card, action))
-                ? module.whiteFor(card, action) : undefined)),
+            Promise.all(card.actions.map(async action => {
+              if (!unlocked && privateAction(module, card, action)) return {};
+              if (['color', 'white'].includes(action.input)) return { white: await module.whiteFor?.(card, action) };
+              return { toggleState: await module.toggleState?.(card, action) };
+            })),
           ]);
-          return { state, white };
+          return { state, actionDetails };
         }));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
         const cards = visible.flatMap(({ card, module }, index) => {
           if (!stillUnlocked && requiresCardAccess(module, card)) return [];
-          const { state, white } = details[index];
+          const { state, actionDetails } = details[index];
           return [{
             label: card.label,
             kind: card.kind ?? 'device',
@@ -251,7 +253,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
                 ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),
-                ...(white[i] ? { white: white[i] } : {}),
+                ...actionDetails[i],
               }] : []),
           }];
         });

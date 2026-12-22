@@ -1,7 +1,7 @@
 import { HttpError, upstream } from './http-client.mjs';
 
 export const haServices = [
-  'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off',
+  'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
   'media_player.media_play', 'media_player.media_pause',
   'media_player.volume_up', 'media_player.volume_down',
   'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'climate.set_temperature',
@@ -50,6 +50,12 @@ export function createHomeAssistant(env, demo) {
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
+    async toggleState(card, action) {
+      if (!['light.toggle', 'switch.toggle'].includes(action.service)) return undefined;
+      const result = await this.state({ entity: action.target ?? card.entity });
+      const state = result?.state ?? result;
+      return state === 'on' || state === 'off' ? state : 'unknown';
+    },
     async whiteFor(card, action) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.white;
@@ -83,7 +89,7 @@ export function createHomeAssistant(env, demo) {
       if (demo) {
         if (lightColor) demoStates.set(target, 'on');
         if (action.demoState) demoStates.set(target, action.demoState);
-        if (action.service === 'light.toggle') demoStates.set(target, demoStates.get(target) === 'on' ? 'off' : 'on');
+        if (['light.toggle', 'switch.toggle'].includes(action.service)) demoStates.set(target, demoStates.get(target) === 'on' ? 'off' : 'on');
         return;
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');

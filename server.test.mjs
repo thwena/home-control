@@ -384,3 +384,35 @@ test('opt-in room import preserves editor rooms and does not re-add a removed im
   writeFileSync(file, JSON.stringify({ rooms: [office], imported: ['kitchen'] }));
   assert.deepEqual(loadRooms(file, [kitchen], ['kitchen']), { rooms: [office], imported: ['kitchen'] });
 });
+
+test('plug toggle reports the action target state and sends the scoped switch action', async t => {
+  let state = 'off';
+  const calls = [];
+  const upstream = await start(t, createServer(async (request, response) => {
+    if (request.method === 'POST') {
+      for await (const chunk of request) { /* Consume the request body. */ }
+      calls.push(request.url);
+      state = 'on';
+    }
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ state: request.url.endsWith('/switch.other') ? 'off' : state }));
+  }));
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Plug browser'));
+  const setup = { rooms: [{ id: 'office', name: 'Office', cards: [{
+    label: 'Plug', entity: 'switch.other', actions: [
+      { id: 'toggle-plug', label: 'Toggle plug', service: 'switch.toggle', target: 'switch.plug' },
+    ],
+  }] }] };
+  const call = client(await start(t, createApp(setup, {
+    HA_URL: upstream, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'scoped-token',
+  }, devices)));
+  const room = async () => (await call('/api/office', undefined, { cookie })).json();
+  assert.equal((await room()).cards[0].actions[0].toggleState, 'off');
+  assert.equal((await call('/api/office/actions/toggle-plug', {}, { cookie })).status, 200);
+  const updated = await room();
+  assert.equal(updated.cards[0].state, 'off');
+  assert.equal(updated.cards[0].actions[0].toggleState, 'on');
+  assert.deepEqual(calls, ['/api/home_control/v1/action/switch/toggle/switch.plug']);
+});

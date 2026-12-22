@@ -43,7 +43,7 @@ function stateLabel(card) {
 
 function cardLayout(card) {
   const t = card.temperature;
-  const actions = card.actions.map(({ white, ...action }) => [action, white?.min, white?.max]);
+  const actions = card.actions.map(({ white, toggleState, ...action }) => [action, white?.min, white?.max, Boolean(toggleState)]);
   return JSON.stringify([card.label, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
@@ -92,6 +92,16 @@ function whiteDialog(card, limits, send) {
   return dialog;
 }
 
+function updateToggle(button, action) {
+  const state = action.toggleState;
+  button.dataset.toggleAction = action.id;
+  button.dataset.toggleState = state;
+  button.textContent = state === 'on' ? 'On' : state === 'off' ? 'Off' : action.label;
+  button.setAttribute('aria-label', action.label);
+  if (state === 'unknown') button.removeAttribute('aria-pressed');
+  else button.setAttribute('aria-pressed', String(state === 'on'));
+}
+
 function showCards(cards) {
   const previous = [...$('cards').children];
   if (previous.length === cards.length && previous.every((node, index) =>
@@ -99,6 +109,10 @@ function showCards(cards) {
     previous.forEach((node, index) => {
       const output = node.querySelector('.state');
       if (output) output.textContent = stateLabel(cards[index]);
+      for (const button of node.querySelectorAll('[data-toggle-action]')) {
+        const action = cards[index].actions.find(action => action.id === button.dataset.toggleAction);
+        if (action) updateToggle(button, action);
+      }
       for (const input of node.querySelectorAll('.target-temperature')) {
         if (!input.matches(':focus') && !input.dataset.edited) {
           input.value = cards[index].temperature[input.dataset.temperatureKey];
@@ -165,6 +179,7 @@ function showCards(cards) {
           for (const { input } of temperatures) delete input.dataset.edited;
         }
       }, true);
+      if (action.toggleState) updateToggle(triggerButton, action);
       if (action.input === 'temperature' && !temperatures.length) {
         triggerButton.disabled = true;
         controls.append(element('p', 'Thermostat targets are unavailable. Check the HA state and integration version.', 'state'));
