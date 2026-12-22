@@ -414,6 +414,10 @@ test('plug toggle reports the action target state and sends the scoped switch ac
   const updated = await room();
   assert.equal(updated.cards[0].state, 'off');
   assert.equal(updated.cards[0].actions[0].toggleState, 'on');
+  assert.equal(updated.cards[0].actions[0].showsCardState, undefined);
+  setup.rooms[0].cards[0].entity = 'switch.plug';
+  const sameTarget = await room();
+  assert.equal(sameTarget.cards[0].actions[0].showsCardState, true);
   assert.deepEqual(calls, ['/api/home_control/v1/action/switch/toggle/switch.plug']);
 });
 
