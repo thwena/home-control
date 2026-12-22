@@ -455,3 +455,30 @@ test('brightness and presets use exact grants and expose state-read errors on th
     ['/api/home_control/v1/action/scene/turn_on/scene.kitchen_cooking', {}],
   ]);
 });
+
+test('room PINs override the shared PIN on room pages and the master dashboard', async t => {
+  const setup = structuredClone(config);
+  const office = setup.rooms[0];
+  setup.rooms.push({ ...structuredClone(office), id: 'bedroom', name: 'Bedroom' });
+  setup.rooms.push({ ...structuredClone(office), id: 'guest', name: 'Guest' });
+  const env = {
+    HOME_CONTROL_PIN: '3333',
+    HOME_CONTROL_ROOM_PINS: JSON.stringify({ office: '0123', bedroom: '2222' }),
+  };
+  assert.throws(() => createApp(setup, { ...env, HOME_CONTROL_PIN: '' }), /protected controls in guest/);
+  assert.throws(() => createApp(setup, { ...env, HOME_CONTROL_ROOM_PINS: '{"office":1234}' }),
+    /HOME_CONTROL_ROOM_PINS/);
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const call = client(await start(t, createApp(setup, env, devices)));
+  const master = await call('/api/pair', { code: devices.create('Master') });
+  const headers = { cookie: master.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await call('/api/office/unlock', { pin: '3333' }, headers)).status, 401);
+  assert.equal((await call('/api/bedroom/unlock', { pin: '0123' }, headers)).status, 401);
+  assert.equal((await call('/api/bedroom/unlock', { pin: '2222' }, headers)).status, 200);
+  assert.equal((await call('/api/guest/unlock', { pin: '3333' }, headers)).status, 200);
+  assert.equal((await (await call('/api/kitchen', undefined, headers)).json()).protected, false);
+  const officeDevice = await call('/room/office/api/pair', { code: devices.create('Office', 'office') });
+  const officeHeaders = { cookie: officeDevice.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await call('/room/office/api/office/unlock', { pin: '0123' }, officeHeaders)).status, 200);
+});

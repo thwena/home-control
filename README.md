@@ -54,7 +54,7 @@ ansible-galaxy collection install -r ansible/requirements.yml
 ansible-vault create ansible/vault.yml
 ```
 
-The tracked inventory contains the Home Control VM entry. For a different VM, copy the sample to a separate inventory file and pass that file with `-i`. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_integration_token` and `home_control_pin` in the Vault file. Quote the PIN as a string so leading zeroes are preserved. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
+The tracked inventory contains the Home Control VM entry. For a different VM, copy the sample to a separate inventory file and pass that file with `-i`. Set the browser URL and HA URL in `ansible/vars.yml`. Put `home_control_integration_token` and `home_control_pin` in the Vault file. Set `home_control_room_pins` in Vault to assign individual PINs (for example, `{ office: '0426', bedroom: '7318' }`). Use room IDs and quote each PIN as a 4–12 digit string to preserve leading zeroes. Rooms without an override use `home_control_pin` if set. For manual deployments, set `HOME_CONTROL_ROOM_PINS` to the equivalent JSON object. For Mealie, set `home_control_mealie_url` in the vars file and `home_control_mealie_token` in Vault. Configure room entities and action targets in `config.json`.
 
 ```sh
 ansible-playbook -i ansible/inventory.yml ansible/deploy.yml \

@@ -38,11 +38,27 @@ function requiresCardAccess(module, card) {
     card.actions.every(action => privateAction(module, card, action)));
 }
 
-function validate(rooms, modules, pin, demo) {
+const validPin = pin => typeof pin === 'string' && /^\d{4,12}$/.test(pin);
+
+function loadRoomPins(value) {
+  const error = 'Set HOME_CONTROL_ROOM_PINS to a JSON object mapping room IDs to 4–12 digit PIN strings.';
+  let pins;
+  try {
+    pins = JSON.parse(value || '{}');
+  } catch {
+    throw Error(error);
+  }
+  if (!pins || typeof pins !== 'object' || Array.isArray(pins)) throw Error(error);
+  const entries = Object.entries(pins);
+  if (entries.some(([roomId, pin]) => !slug.test(roomId) || !validPin(pin))) throw Error(error);
+  return new Map(entries);
+}
+
+function validate(rooms, modules, pinForRoom) {
   if (!Array.isArray(rooms) || !rooms.length) throw Error('Configure at least one room.');
   const roomIds = new Set();
-  let protectedControls = false;
   for (const room of rooms) {
+    let protectedControls = false;
     if (typeof room?.id !== 'string' || !slug.test(room.id) || !room.name
         || roomIds.has(room.id) || !Array.isArray(room.cards)) {
       throw Error('Invalid or duplicate room.');
@@ -64,9 +80,9 @@ function validate(rooms, modules, pin, demo) {
         protectedControls ||= Boolean(privateAction(module, card, action));
       }
     }
-  }
-  if (protectedControls && !demo && !/^\d{4,12}$/.test(pin ?? '')) {
-    throw Error('Set HOME_CONTROL_PIN for protected controls.');
+    if (protectedControls && !validPin(pinForRoom(room.id))) {
+      throw Error('Set HOME_CONTROL_ROOM_PINS or HOME_CONTROL_PIN for protected controls in ' + room.id + '.');
+    }
   }
 }
 
@@ -100,13 +116,14 @@ function same(a, b) {
 
 export function createApp(config, env = process.env, devices, { roomsFile } = {}) {
   const demo = env.HOME_CONTROL_DEMO === '1';
-  const pin = demo ? '2468' : env.HOME_CONTROL_PIN;
+  const roomPins = loadRoomPins(env.HOME_CONTROL_ROOM_PINS);
+  const pinForRoom = roomId => demo ? '2468' : roomPins.get(roomId) ?? env.HOME_CONTROL_PIN;
   const display = createHomeDisplay(config.displays, env, demo);
   const modules = new Map([
     ['home-assistant', createHomeAssistant(env, demo)],
     ['home-display', display],
   ]);
-  const validateRooms = rooms => validate(rooms, modules, pin, demo);
+  const validateRooms = rooms => validate(rooms, modules, pinForRoom);
   let { rooms, imported } = loadRooms(roomsFile, config.rooms, config.room_imports);
   validateRooms(rooms);
   const configuredOrigin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080');
@@ -192,6 +209,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
       const room = prefix === 'api' && !extra.length && (!scope || scope === roomId)
         && rooms.find(room => room.id === roomId);
       if (!room) throw new HttpError(404, 'Page not found.');
+      const pin = pinForRoom(roomId);
       const token = cookieToken(sessionCookie);
       const now = Date.now();
       const session = sessions.get(token);
