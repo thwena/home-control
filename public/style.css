@@ -98,3 +98,15 @@ dialog label { color: var(--accent); }
 #pin-error { color: #f38ba8; }
 #notice { background: #28243a; border-left: 3px solid #9177b1; border-radius: .4rem; padding: .65rem .9rem; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#edit-rooms, .room-heading a { color: var(--accent); }
+.editor-card { margin-top: 1rem; }
+.editor-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .65rem; }
+.editor-field { display: grid; gap: .35rem; min-width: 0; flex: 1 1 12rem; }
+.editor-field select {
+  min-height: 44px; min-width: 0; border-radius: .55rem; padding: .6rem .9rem;
+  font: inherit; color: inherit; background: #252536; border: 1px solid var(--glass-line);
+}
+.editor-check { display: inline-flex; align-items: center; gap: .4rem; }
+.editor-check input { min-height: auto; }
+.editor-action { display: grid; gap: .65rem; width: 100%; padding: .8rem; border: 1px solid var(--glass-line); border-radius: .55rem; }

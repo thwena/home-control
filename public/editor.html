@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e26">
+  <title>Room editor · Home Control</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/editor.js"></script>
+</head>
+<body>
+  <header><div class="shell header-content"><a class="brand" href="/">Home Control</a></div></header>
+  <main class="shell">
+    <div class="room-heading"><h1>Room editor</h1><a href="/">Back to dashboard</a></div>
+    <p id="notice" role="status" hidden></p>
+    <form id="editor-sign-in" class="card" hidden>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Sign in</button>
+    </form>
+    <form id="editor-form" hidden>
+      <section class="card" id="room"></section>
+      <section id="room-cards" aria-label="Cards"></section>
+      <div class="buttons">
+        <button id="add-card" type="button" class="secondary">Add card</button>
+        <button id="save">Save rooms</button>
+        <button id="sign-out" type="button" class="secondary">Sign out</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

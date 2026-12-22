@@ -1,0 +1,86 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { HttpError } from './http-client.mjs';
+
+const lifetime = 15 * 60_000;
+const revision = rooms => createHash('sha256').update(JSON.stringify(rooms)).digest('hex');
+
+export function loadRooms(path, fallback) {
+  if (!path) return fallback;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')).rooms;
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+function saveRooms(path, rooms) {
+  const temp = path + '.' + randomBytes(8).toString('hex') + '.tmp';
+  try {
+    writeFileSync(temp, JSON.stringify({ rooms }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+export function createRoomEditor({ password, path, validate, getRooms, updateRooms, readBody, same, catalog }) {
+  if (!password) return null;
+  if (password.length < 16) throw Error('Set an editor password of at least 16 characters.');
+  const sessions = new Map();
+  let failures = 0;
+  let retryAfter = 0;
+  return async (request, response, pathname, deviceId, cookie, json, deviceValid) => {
+    const now = Date.now();
+    const token = request.headers.cookie?.match(/(?:^|; *)hc_editor=([a-f0-9]{64})(?:;|$)/)?.[1];
+    const session = sessions.get(token);
+    const active = () => session?.deviceId === deviceId && session.expires > Date.now() && sessions.get(token) === session && deviceValid();
+    if (pathname === '/api/editor/session' && request.method === 'POST') {
+      const data = await readBody(request);
+      if (!deviceValid()) throw new HttpError(401, 'Pair this browser first.');
+      if (retryAfter > now) throw new HttpError(429, 'Too many attempts. Try again in a minute.');
+      if (!same(data.password, password)) {
+        if (++failures >= 5) {
+          failures = 0;
+          retryAfter = now + 60_000;
+        }
+        throw new HttpError(401, 'Incorrect editor password.');
+      }
+      failures = 0;
+      sessions.delete(token);
+      for (const [key, value] of sessions) if (value.expires <= now) sessions.delete(key);
+      if (sessions.size >= 128) throw new HttpError(503, 'Too many active editor sessions.');
+      const key = randomBytes(32).toString('hex');
+      sessions.set(key, { deviceId, expires: now + lifetime });
+      response.setHeader('Set-Cookie', 'hc_editor=' + key + '; Max-Age=900; ' + cookie);
+      return json(200, { authorized: true });
+    }
+
+    if (pathname === '/api/editor/session' && request.method === 'DELETE') {
+      if (session?.deviceId === deviceId) sessions.delete(token);
+      response.setHeader('Set-Cookie', 'hc_editor=; Max-Age=0; ' + cookie);
+      return json(200, { authorized: false });
+    }
+
+    if (!active()) throw new HttpError(401, 'Sign in to the room editor.');
+    if (pathname !== '/api/editor/rooms') throw new HttpError(404, 'Page not found.');
+    if (request.method === 'GET') {
+      const rooms = getRooms();
+      return json(200, { rooms, revision: revision(rooms), catalog });
+    }
+    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const data = await readBody(request, 128 * 1024);
+    if (!active()) throw new HttpError(401, 'Sign in to the room editor.');
+    if (data.revision !== revision(getRooms())) throw new HttpError(409, 'Rooms changed. Reload the editor before saving.');
+    try {
+      validate(data.rooms);
+    } catch (error) {
+      throw new HttpError(400, error.message);
+    }
+    if (!path) throw new HttpError(503, 'Room storage is not configured.');
+    saveRooms(path, data.rooms);
+    updateRooms(data.rooms);
+    return json(200, { revision: revision(data.rooms) });
+  };
+}

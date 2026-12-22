@@ -143,3 +143,79 @@ test('pairing persists across restart and revocation blocks a browser', async t 
   assert.equal(devices.revoke(device.id), true);
   assert.equal((await rooms()).status, 401);
 });
+
+test('Home Display actions call one target with the correct scoped credential', async t => {
+  const calls = [];
+  const displayServer = await start(t, createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    calls.push([request.url, request.headers.authorization, chunks.length ? JSON.parse(Buffer.concat(chunks)) : null]);
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ locked: request.url !== '/v1/unlock', sleeping: false }));
+  }));
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Test browser'));
+  const displayCard = {
+    label: 'Display', module: 'home-display', display: 'office-pi',
+    actions: [
+      { id: 'lock', label: 'Lock display', command: 'lock' },
+      { id: 'unlock', label: 'Unlock display', command: 'unlock' },
+      { id: 'landing', label: 'Landing View', command: 'select', layout: 'Landing View' },
+    ],
+  };
+  const configured = {
+    displays: { 'office-pi': { url: displayServer } },
+    rooms: [{ id: 'office', name: 'Office', cards: [displayCard] }],
+  };
+  const env = {
+    HOME_CONTROL_PIN: '1234',
+    HOME_CONTROL_DISPLAY_CREDENTIALS: JSON.stringify({ 'office-pi': { control_token: 'control', unlock_token: 'unlock' } }),
+  };
+  const call = client(await start(t, createApp(configured, env, devices)));
+  const authorized = { cookie };
+  assert.equal((await (await call('/api/office', undefined, authorized)).json()).cards[0].state, 'locked');
+  assert.deepEqual(calls.shift(), ['/v1/status', 'Bearer control', null]);
+  assert.equal((await call('/api/office/actions/landing', { layout: 'Other' }, authorized)).status, 200);
+  assert.deepEqual(calls.shift(), ['/v1/actions', 'Bearer control', { action: 'select', layout: 'Landing View' }]);
+  assert.equal((await call('/api/office/actions/lock', {}, authorized)).status, 200);
+  assert.deepEqual(calls.shift(), ['/v1/actions', 'Bearer control', { action: 'lock' }]);
+  assert.equal((await call('/api/office/actions/unlock', { confirmed: true }, authorized)).status, 403);
+  const unlock = await call('/api/office/unlock', { pin: '1234' }, authorized);
+  const protectedHeaders = { cookie: cookie + '; ' + unlock.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await call('/api/office/actions/unlock', {}, protectedHeaders)).status, 409);
+  assert.equal((await call('/api/office/actions/unlock', { confirmed: true }, protectedHeaders)).status, 200);
+  assert.deepEqual(calls, [['/v1/unlock', 'Bearer unlock', {}]]);
+  const mixed = structuredClone(configured);
+  mixed.rooms[0].cards[0].actions[0].service = 'light.turn_on';
+  assert.throws(() => createApp(mixed, env, devices), /Invalid or duplicate action/);
+});
+
+test('editor requires pairing and its own password, validates saves and persists room changes', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'home-control-editor-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const roomsFile = join(folder, 'rooms.json');
+  const env = { HOME_CONTROL_PIN: '1234', HOME_CONTROL_EDITOR_PASSWORD: 'separate editor password' };
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Test browser'));
+  const otherCookie = 'hc_device=' + devices.redeem(devices.create('Other browser'));
+  const call = client(await start(t, createApp(config, env, devices, { roomsFile })));
+  assert.equal((await call('/editor')).status, 200);
+  assert.equal((await call('/api/editor/session', { password: env.HOME_CONTROL_EDITOR_PASSWORD })).status, 401);
+  assert.equal((await call('/api/editor/session', { password: '1234' }, { cookie })).status, 401);
+  const session = await call('/api/editor/session', { password: env.HOME_CONTROL_EDITOR_PASSWORD }, { cookie });
+  assert.equal(session.status, 200);
+  const editorCookie = session.headers.get('set-cookie').split(';')[0];
+  const headers = { cookie: cookie + '; ' + editorCookie };
+  assert.equal((await call('/api/editor/rooms', undefined, { cookie: otherCookie + '; ' + editorCookie })).status, 401);
+  const draft = await (await call('/api/editor/rooms', undefined, headers)).json();
+  assert.equal((await call('/api/editor/rooms', { ...draft, rooms: [] }, headers)).status, 400);
+  draft.rooms[0].name = 'Updated Office';
+  assert.equal((await call('/api/editor/rooms', draft, headers)).status, 200);
+  assert.equal((await call('/api/editor/rooms', draft, headers)).status, 409);
+  const restarted = client(await start(t, createApp(config, env, devices, { roomsFile })));
+  const current = await (await restarted('/api/rooms', undefined, { cookie })).json();
+  assert.equal(current.rooms[0].name, 'Updated Office');
+  assert.equal((await restarted('/api/editor/rooms', undefined, headers)).status, 401);
+});
