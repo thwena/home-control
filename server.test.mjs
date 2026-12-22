@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -265,4 +267,64 @@ test('configured color buttons send only a validated RGB value to the fixed ligh
   ]);
   const room = await (await call('/api/office', undefined, { cookie })).json();
   assert.equal(room.cards[0].actions[0].input, 'color');
+});
+
+test('room codes and sessions are bound to their room URL', async t => {
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const call = client(await start(t, createApp(config, { HOME_CONTROL_PIN: '1234' }, devices)));
+  const office = '/room/office';
+  const kitchen = '/room/kitchen';
+  assert.equal((await call(office)).status, 200);
+  assert.equal((await call('/room/unknown')).status, 404);
+  const officeCode = devices.create('Office kiosk', 'office');
+  assert.equal((await call('/api/pair', { code: officeCode })).status, 401);
+  assert.equal((await call(kitchen + '/api/pair', { code: officeCode })).status, 401);
+  const paired = await call(office + '/api/pair', { code: officeCode });
+  assert.equal(paired.status, 200);
+  const cookie = paired.headers.get('set-cookie');
+  assert.match(cookie, /^hc_room_device=.*Path=\/room\/office;/);
+  const headers = { cookie: cookie.split(';')[0] };
+  const page = await (await call(office + '/api/rooms', undefined, headers)).json();
+  assert.deepEqual(page.rooms, [{ id: 'office', name: 'Office' }]);
+  assert.equal(page.scoped, true);
+  assert.equal(page.editor, false);
+  assert.equal((await call('/api/rooms', undefined, headers)).status, 401);
+  assert.equal((await call(kitchen + '/api/rooms', undefined, headers)).status, 401);
+  assert.equal((await call(office + '/api/kitchen', undefined, headers)).status, 404);
+  assert.equal((await call(office + '/api/kitchen/actions/lights-on', {}, headers)).status, 404);
+  assert.equal((await call(office + '/api/editor/rooms', undefined, headers)).status, 404);
+  const unlocked = await call(office + '/api/office/unlock', { pin: '1234' }, headers);
+  assert.match(unlocked.headers.get('set-cookie'), /^hc_room_session=.*Path=\/room\/office;/);
+  const master = await call('/api/pair', { code: devices.create('Master browser') });
+  const masterCookie = master.headers.get('set-cookie').split(';')[0];
+  const masterHeaders = { cookie: masterCookie };
+  assert.equal((await call(office + '/api/rooms', undefined, masterHeaders)).status, 401);
+  const rooms = await (await call('/api/rooms', undefined, masterHeaders)).json();
+  assert.equal(rooms.rooms.length, 2);
+  assert.equal(rooms.scoped, false);
+});
+
+test('old pairing storage migrates without elevating new room devices', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'home-control-legacy-'));
+  const file = join(folder, 'devices.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec('CREATE TABLE pairing (hash TEXT PRIMARY KEY, label TEXT NOT NULL, expires INTEGER NOT NULL);'
+    + 'CREATE TABLE device (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, expires INTEGER NOT NULL);');
+  const token = 'a'.repeat(64);
+  old.prepare('INSERT INTO device VALUES (?, ?, ?, ?)').run('legacy', createHash('sha256').update(token).digest('hex'),
+    'Old browser', Date.now() + 60_000);
+  old.close();
+  const devices = openDevices(file);
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  assert.equal(devices.authenticate(token), 'legacy');
+  assert.equal(devices.authenticate(token, 'office'), undefined);
+  const scoped = devices.redeem(devices.create('Room browser', 'office'), 'office');
+  assert.ok(devices.authenticate(scoped, 'office'));
+  assert.equal(devices.authenticate(scoped), undefined);
+  devices.close();
+  const legacyReader = new DatabaseSync(file);
+  assert.equal(legacyReader.prepare('SELECT id FROM device WHERE hash = ?')
+    .get(createHash('sha256').update(scoped).digest('hex')), undefined);
+  legacyReader.close();
 });

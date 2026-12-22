@@ -146,37 +146,52 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
     try {
       const url = new URL(request.url, origin);
       const method = request.method;
-      if (method === 'GET' && assets.has(url.pathname)) {
-        const [body, type] = assets.get(url.pathname);
+      const roomPath = /^\/room\/([a-z0-9][a-z0-9_-]*)(\/.*)?$/.exec(url.pathname);
+      const scope = roomPath?.[1] ?? '';
+      if (scope && !rooms.some(room => room.id === scope)) throw new HttpError(404, 'Room not found.');
+      const pathname = scope ? roomPath[2] || '/' : url.pathname;
+      const asset = scope ? (pathname === '/' ? '/' : null) : pathname;
+      if (method === 'GET' && assets.has(asset)) {
+        const [body, type] = assets.get(asset);
         response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
         return response.end(body);
       }
       if (method === 'GET' && url.pathname === '/healthz') return json(200, { status: 'ok' });
       if (['POST', 'DELETE'].includes(method) && request.headers.origin !== origin) throw new HttpError(403, 'Invalid origin.');
-      const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (origin.startsWith('https:') ? '; Secure' : '');
-      if (!demo && method === 'POST' && url.pathname === '/api/pair') {
+      const cookie = 'Path=' + (scope ? '/room/' + scope : '/') + '; HttpOnly; SameSite=Strict'
+        + (origin.startsWith('https:') ? '; Secure' : '');
+      const deviceCookie = scope ? 'hc_room_device' : 'hc_device';
+      const sessionCookie = scope ? 'hc_room_session' : 'hc_session';
+      const cookieToken = name => request.headers.cookie
+        ?.match(new RegExp('(?:^|; *)' + name + '=([a-f0-9]{64})(?:;|$)'))?.[1];
+      if (!demo && method === 'POST' && pathname === '/api/pair') {
         const data = await readBody(request);
-        const paired = devices?.redeem(typeof data.code === 'string' ? data.code.trim() : null);
-        if (!paired) throw new HttpError(401, 'Pairing code is invalid or expired.');
-        response.setHeader('Set-Cookie', 'hc_device=' + paired + '; Max-Age=' + deviceLifetime + '; ' + cookie);
+        const paired = devices?.redeem(typeof data.code === 'string' ? data.code.trim() : null, scope);
+        if (!paired) throw new HttpError(401, 'Pairing code is invalid, expired, or for a different dashboard.');
+        response.setHeader('Set-Cookie', deviceCookie + '=' + paired + '; Max-Age=' + deviceLifetime + '; ' + cookie);
         return json(200, { paired: true });
       }
-      const deviceToken = request.headers.cookie?.match(/(?:^|; *)hc_device=([a-f0-9]{64})(?:;|$)/)?.[1];
-      const deviceId = demo ? 'demo' : devices?.authenticate(deviceToken);
-      if (!deviceId && url.pathname.startsWith('/api/')) throw new HttpError(401, 'Pair this browser first.');
-      if (url.pathname.startsWith('/api/editor/')) {
+      const deviceToken = cookieToken(deviceCookie);
+      const authenticatedDevice = () => demo ? 'demo' : devices?.authenticate(deviceToken, scope);
+      const deviceId = authenticatedDevice();
+      if (!deviceId && pathname.startsWith('/api/')) throw new HttpError(401, 'Pair this browser first.');
+      if (!scope && pathname.startsWith('/api/editor/')) {
         if (!editor) throw new HttpError(404, 'Room editor is disabled.');
-        return await editor(request, response, url.pathname, deviceId, cookie, json,
-          () => demo || devices?.authenticate(deviceToken) === deviceId);
+        return await editor(request, response, pathname, deviceId, cookie, json,
+          () => authenticatedDevice() === deviceId);
       }
-      if (method === 'GET' && url.pathname === '/api/rooms') {
-        return json(200, { demo, editor: Boolean(editor), rooms: rooms.map(({ id, name }) => ({ id, name })) });
+      if (method === 'GET' && pathname === '/api/rooms') {
+        return json(200, {
+          demo, editor: !scope && Boolean(editor), scoped: Boolean(scope),
+          rooms: rooms.filter(room => !scope || scope === room.id).map(({ id, name }) => ({ id, name })),
+        });
       }
 
-      const [, prefix, roomId, route, id, ...extra] = url.pathname.split('/');
-      const room = prefix === 'api' && !extra.length && rooms.find(room => room.id === roomId);
+      const [, prefix, roomId, route, id, ...extra] = pathname.split('/');
+      const room = prefix === 'api' && !extra.length && (!scope || scope === roomId)
+        && rooms.find(room => room.id === roomId);
       if (!room) throw new HttpError(404, 'Page not found.');
-      const token = request.headers.cookie?.match(/(?:^|; *)hc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+      const token = cookieToken(sessionCookie);
       const now = Date.now();
       const session = sessions.get(token);
       const unlocked = session?.room === roomId && session.deviceId === deviceId && session.expires > now;
@@ -184,6 +199,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
       if (method === 'POST' && route === 'unlock' && !id) {
         if (!pin) throw new HttpError(403, 'PIN access is disabled.');
         const data = await readBody(request);
+        if (authenticatedDevice() !== deviceId) throw new HttpError(401, 'Pair this browser first.');
         if (retryAfter > now) throw new HttpError(429, 'Too many attempts. Try again in a minute.');
         if (!same(data.pin, pin)) {
           if (++failures >= 5) {
@@ -198,13 +214,13 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         if (sessions.size >= 256) throw new HttpError(503, 'Too many active sessions.');
         const key = randomBytes(32).toString('hex');
         sessions.set(key, { room: roomId, deviceId, expires: now + sessionDuration });
-        response.setHeader('Set-Cookie', 'hc_session=' + key + '; Max-Age=300; ' + cookie);
+        response.setHeader('Set-Cookie', sessionCookie + '=' + key + '; Max-Age=300; ' + cookie);
         return json(200, { unlocked: true });
       }
 
       if (method === 'POST' && route === 'lock' && !id) {
         sessions.delete(token);
-        response.setHeader('Set-Cookie', 'hc_session=; Max-Age=0; ' + cookie);
+        response.setHeader('Set-Cookie', sessionCookie + '=; Max-Age=0; ' + cookie);
         return json(200, { unlocked: false });
       }
 
@@ -243,7 +259,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         if (!card) throw new HttpError(404, 'Control not found.');
         const action = card.actions.find(action => action.id === id);
         const data = await readBody(request);
-        if (!demo && !devices.authenticate(deviceToken)) throw new HttpError(401, 'Pair this browser first.');
+        if (authenticatedDevice() !== deviceId) throw new HttpError(401, 'Pair this browser first.');
         if (!rooms.includes(room)) throw new HttpError(409, 'Room configuration changed. Refresh the dashboard.');
         const module = modules.get(moduleId(card));
         const restricted = privateAction(module, card, action);
