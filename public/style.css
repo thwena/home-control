@@ -129,3 +129,6 @@ button[data-toggle-state="on"] { background: #194a39; border-color: #4bb994; col
 button[data-toggle-state="on"]:hover { background: #245c49; }
 button[data-toggle-state="off"] { background: #30333e; border-color: #6e7488; color: #eef0f8; }
 button[data-toggle-state="off"]:hover { background: #414552; }
+.card-state-error, .card-feedback { font-size: .875rem; margin: 0; }
+.card-state-error { color: #ffbdaf; }
+.card-state-error:empty, .card-feedback:empty { display: none; }

@@ -43,7 +43,8 @@ function stateLabel(card) {
 
 function cardLayout(card) {
   const t = card.temperature;
-  const actions = card.actions.map(({ white, toggleState, ...action }) => [action, white?.min, white?.max, Boolean(toggleState)]);
+  const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
+    [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
   return JSON.stringify([card.label, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
@@ -64,9 +65,11 @@ function temperatureField(card, key, label) {
   return { input, field, key };
 }
 
-function whiteDialog(card, limits, send) {
+function sliderDialog(card, limits, send, brightness = false) {
+  const title = brightness ? 'Brightness' : 'White temperature';
+  const action = brightness ? 'Set brightness' : 'Set white';
   const dialog = element('dialog', null, 'white-dialog');
-  dialog.setAttribute('aria-label', 'White temperature for ' + card.label);
+  dialog.setAttribute('aria-label', title + ' for ' + card.label);
   const output = element('output');
   const slider = document.createElement('input');
   slider.type = 'range';
@@ -74,21 +77,21 @@ function whiteDialog(card, limits, send) {
   slider.max = limits.max;
   slider.step = '1';
   slider.value = limits.current ?? Math.round((limits.min + limits.max) / 2);
-  slider.setAttribute('aria-label', 'White temperature in Kelvin');
-  const update = () => { output.value = slider.value + ' K'; };
+  slider.setAttribute('aria-label', brightness ? 'Brightness in percent' : 'White temperature in Kelvin');
+  const update = () => { output.value = slider.value + (brightness ? '%' : ' K'); };
   slider.addEventListener('input', update);
   update();
   const help = element('div', null, 'white-range-labels');
-  help.append(element('span', 'Warm'), element('span', 'Cool'));
+  help.append(element('span', brightness ? 'Dim' : 'Warm'), element('span', brightness ? 'Bright' : 'Cool'));
   const feedback = element('p');
   feedback.setAttribute('role', 'status');
   const controls = element('div', null, 'buttons');
-  controls.append(button('Cancel', () => dialog.close(), true), button('Set white', async event => {
+  controls.append(button('Cancel', () => dialog.close(), true), button(action, async event => {
     feedback.textContent = '';
-    if (await send(event.currentTarget, { kelvin: slider.valueAsNumber },
+    if (await send(event.currentTarget, { [brightness ? 'brightness' : 'kelvin']: slider.valueAsNumber },
       error => { feedback.textContent = error; })) dialog.close();
   }));
-  dialog.append(element('h2', 'White temperature'), output, slider, help, feedback, controls);
+  dialog.append(element('h2', title), output, slider, help, feedback, controls);
   return dialog;
 }
 
@@ -107,8 +110,17 @@ function showCards(cards) {
   if (previous.length === cards.length && previous.every((node, index) =>
     node.dataset.layout === cardLayout(cards[index]))) {
     previous.forEach((node, index) => {
-      const output = node.querySelector('.state');
+      const output = node.querySelector('.card-state');
       if (output) output.textContent = stateLabel(cards[index]);
+      node.querySelector('.card-state-error').textContent = cards[index].stateError ?? '';
+      for (const dialog of node.querySelectorAll('dialog[data-brightness-action]:not([open])')) {
+        const action = cards[index].actions.find(action => action.id === dialog.dataset.brightnessAction);
+        if (Number.isFinite(action?.brightness?.current)) {
+          const input = dialog.querySelector('input');
+          input.value = action.brightness.current;
+          input.dispatchEvent(new Event('input'));
+        }
+      }
       for (const button of node.querySelectorAll('[data-toggle-action]')) {
         const action = cards[index].actions.find(action => action.id === button.dataset.toggleAction);
         if (action) updateToggle(button, action);
@@ -125,7 +137,11 @@ function showCards(cards) {
     const node = element('article', null, 'card');
     node.dataset.layout = cardLayout(card);
     node.append(element('p', icons[card.kind] ?? 'Device', 'kind'), element('h2', card.label));
-    if (card.state !== null) node.append(element('p', stateLabel(card), 'state'));
+    if (card.state !== null) node.append(element('p', stateLabel(card), 'state card-state'));
+    const stateError = element('p', card.stateError ?? '', 'card-state-error');
+    const feedback = element('p', '', 'card-feedback');
+    feedback.setAttribute('role', 'status');
+    node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
     for (const action of card.actions) {
       const color = action.input === 'color' ? document.createElement('input') : null;
@@ -141,17 +157,21 @@ function showCards(cards) {
           ? [temperatureField(card, 'target', 'Target')]
           : [temperatureField(card, 'low', 'Heat'), temperatureField(card, 'high', 'Cool')];
       }
-      const sendAction = async (trigger, values, showError = notice) => {
+      const sendAction = async (trigger, values, showError) => {
         if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return false;
         const selected = view.room;
         view.busy = true;
         trigger.disabled = true;
+        feedback.textContent = '';
         try {
           await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values });
-          if (selected === view.room) notice('Updated ' + card.label + '.');
+          if (selected === view.room) feedback.textContent = 'Command sent.';
           return true;
         } catch (error) {
-          if (selected === view.room) showError(error.message);
+          if (selected === view.room) {
+            feedback.textContent = error.message;
+            showError?.(error.message);
+          }
           return false;
         } finally {
           view.busy = false;
@@ -159,15 +179,19 @@ function showCards(cards) {
           await refresh();
         }
       };
-      if (action.input === 'white') {
-        if (action.white) {
-          const dialog = whiteDialog(card, action.white, sendAction);
+      if (action.input === 'white' || action.input === 'brightness') {
+        const brightness = action.input === 'brightness';
+        const limits = brightness && action.brightness
+          ? { min: 1, max: 100, current: action.brightness.current } : action.white;
+        if (limits) {
+          const dialog = sliderDialog(card, limits, sendAction, brightness);
+          if (brightness) dialog.dataset.brightnessAction = action.id;
           node.append(dialog);
           controls.append(button(action.label, () => dialog.showModal(), true));
         } else {
           const unavailable = button(action.label, () => {}, true);
           unavailable.disabled = true;
-          controls.append(unavailable, element('p', 'White temperature is unavailable for this light.', 'state'));
+          controls.append(unavailable, element('p', (brightness ? 'Brightness' : 'White temperature') + ' is unavailable for this light.', 'state'));
         }
         continue;
       }
@@ -188,7 +212,7 @@ function showCards(cards) {
         const group = element('div', null, 'color-control');
         group.append(...(color ? [color] : temperatures.map(({ field }) => field)), triggerButton);
         if (color && action.white) {
-          const dialog = whiteDialog(card, action.white, sendAction);
+          const dialog = sliderDialog(card, action.white, sendAction);
           group.append(button('White', () => dialog.showModal(), true));
           node.append(dialog);
         }

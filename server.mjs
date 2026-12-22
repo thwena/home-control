@@ -235,6 +235,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             Promise.all(card.actions.map(async action => {
               if (!unlocked && privateAction(module, card, action)) return {};
               if (['color', 'white'].includes(action.input)) return { white: await module.whiteFor?.(card, action) };
+              if (action.input === 'brightness') return { brightness: await module.brightnessFor?.(card, action) };
               return { toggleState: await module.toggleState?.(card, action) };
             })),
           ]);
@@ -248,6 +249,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             label: card.label,
             kind: card.kind ?? 'device',
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
+            ...(state?.stateError ? { stateError: state.stateError } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.flatMap((action, i) => stillUnlocked || !privateAction(module, card, action) ? [{
                 id: action.id, label: action.label,

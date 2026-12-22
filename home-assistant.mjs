@@ -4,7 +4,7 @@ export const haServices = [
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
   'media_player.media_play', 'media_player.media_pause',
   'media_player.volume_up', 'media_player.volume_down',
-  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'climate.set_temperature',
+  'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'scene.turn_on', 'climate.set_temperature',
 ];
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
@@ -15,6 +15,8 @@ export function createHomeAssistant(env, demo) {
     'Home Control Permissions', {
       header: 'X-Home-Control-Token',
       errors: {
+        401: 'Home Assistant rejected the integration credential.',
+        404: 'Home Assistant could not find the entity or endpoint.',
         400: 'Home Assistant rejected the requested value.',
         403: 'Home Control Permissions does not allow this entity or action.',
         409: 'The requested setting is unavailable. Refresh and try again.',
@@ -33,7 +35,7 @@ export function createHomeAssistant(env, demo) {
       return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
         && typeof target === 'string' && entity.test(target)
         && (action.service === 'climate.set_temperature' ? action.input === 'temperature'
-          : action.input === undefined || (['color', 'white'].includes(action.input) && action.service === 'light.turn_on'))
+          : action.input === undefined || (['color', 'white', 'brightness'].includes(action.input) && action.service === 'light.turn_on'))
         && target.startsWith(action.service.split('.')[0] + '.');
     },
     privateCard: card => sensitive.test(card.entity ?? ''),
@@ -45,8 +47,9 @@ export function createHomeAssistant(env, demo) {
       const cached = stateRequests.get(id);
       if (cached && Date.now() < cached.expires) return cached.result;
       const result = request('/api/home_control/v1/state/' + id)
-        .then(data => data.temperature || data.white ? data
-          : data.state ?? 'unknown').catch(() => 'unavailable');
+        .then(data => data.temperature || data.white || data.brightness ? data : data.state ?? 'unknown')
+        .catch(error => ({ state: 'unavailable', stateError: error.status === 403
+          ? 'State read permission is missing in Home Control Permissions.' : error.message }));
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
@@ -60,9 +63,19 @@ export function createHomeAssistant(env, demo) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.white;
     },
+    async brightnessFor(card, action) {
+      const state = await this.state({ entity: action.target ?? card.entity });
+      return state?.brightness;
+    },
     async execute(card, action, data) {
       const target = action.target ?? card.entity;
       let lightColor;
+      if (action.input === 'brightness') {
+        if (!Number.isInteger(data.brightness) || data.brightness < 1 || data.brightness > 100) {
+          throw new HttpError(400, 'Choose a brightness from 1 to 100 percent.');
+        }
+        lightColor = { brightness_pct: data.brightness };
+      }
       if (action.input === 'white' || (action.input === 'color' && 'kelvin' in data)) {
         if ('color' in data || !Number.isSafeInteger(data.kelvin) || data.kelvin <= 0) {
           throw new HttpError(400, 'Choose a valid white temperature in Kelvin.');

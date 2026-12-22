@@ -416,3 +416,38 @@ test('plug toggle reports the action target state and sends the scoped switch ac
   assert.equal(updated.cards[0].actions[0].toggleState, 'on');
   assert.deepEqual(calls, ['/api/home_control/v1/action/switch/toggle/switch.plug']);
 });
+
+test('brightness and presets use exact grants and expose state-read errors on their card', async t => {
+  const calls = [];
+  const upstream = await start(t, createServer(async (request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (request.method === 'POST') calls.push([request.url, JSON.parse(Buffer.concat(chunks))]);
+    if (request.url.endsWith('/light.denied')) response.statusCode = 403;
+    response.end(JSON.stringify({ state: 'on', brightness: { current: 42 } }));
+  }));
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const cookie = 'hc_device=' + devices.redeem(devices.create('Kitchen browser'));
+  const setup = { rooms: [{ id: 'kitchen', name: 'Kitchen', cards: [
+    { label: 'Cabinets', entity: 'light.cabinets', actions: [
+      { id: 'brightness', label: 'Brightness', service: 'light.turn_on', input: 'brightness' },
+    ] },
+    { label: 'Unavailable state', entity: 'light.denied', actions: [] },
+    { label: 'Presets', actions: [{ id: 'cooking', label: 'Cooking', target: 'scene.kitchen_cooking', service: 'scene.turn_on' }] },
+  ] }] };
+  const call = client(await start(t, createApp(setup, {
+    HA_URL: upstream, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'scoped-token',
+  }, devices)));
+  const room = await (await call('/api/kitchen', undefined, { cookie })).json();
+  assert.equal(room.cards[0].actions[0].brightness.current, 42);
+  assert.match(room.cards[1].stateError, /State read permission/);
+  assert.equal((await call('/api/kitchen/actions/brightness', { brightness: 0 }, { cookie })).status, 400);
+  assert.equal((await call('/api/kitchen/actions/brightness', { brightness: 75, target: 'light.other' }, { cookie })).status, 200);
+  assert.equal((await call('/api/kitchen/actions/cooking', {}, { cookie })).status, 200);
+  assert.deepEqual(calls, [
+    ['/api/home_control/v1/light-color/light.cabinets', { brightness_pct: 75 }],
+    ['/api/home_control/v1/action/scene/turn_on/scene.kitchen_cooking', {}],
+  ]);
+});

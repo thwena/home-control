@@ -144,7 +144,7 @@ function renderAction(card, action, index, display) {
     ));
   }
   if (!display && action.service === 'light.turn_on') {
-    article.append(row(choose('Light control', [['', 'Button only'], ['color', 'Color picker with Apply button'], ['white', 'White Kelvin slider']],
+    article.append(row(choose('Light control', [['', 'Button only'], ['color', 'Color picker with Apply button'], ['white', 'White Kelvin slider'], ['brightness', 'Brightness slider']],
       action.input ?? '', value => {
         if (value) action.input = value;
         else delete action.input;
