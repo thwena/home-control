@@ -229,22 +229,30 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         const visible = room.cards.map(card => ({ card, module: modules.get(moduleId(card)) }))
           .filter(({ card, module }) => (card.actions.length || card.entity || card.display)
             && (unlocked || !requiresCardAccess(module, card)));
-        const states = await Promise.all(visible.map(({ card, module }) => module.state(card)));
+        const details = await Promise.all(visible.map(async ({ card, module }) => {
+          const [state, white] = await Promise.all([
+            module.state(card),
+            Promise.all(card.actions.map(action =>
+              action.input === 'color' && module.whiteFor && (unlocked || !privateAction(module, card, action))
+                ? module.whiteFor(card, action) : undefined)),
+          ]);
+          return { state, white };
+        }));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
         const cards = visible.flatMap(({ card, module }, index) => {
           if (!stillUnlocked && requiresCardAccess(module, card)) return [];
-          const state = states[index];
+          const { state, white } = details[index];
           return [{
             label: card.label,
             kind: card.kind ?? 'device',
-            state: state?.temperature ? state.state : state,
+            state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.temperature ? { temperature: state.temperature } : {}),
-            actions: card.actions.filter(action => stillUnlocked || !privateAction(module, card, action))
-              .map(action => ({
+            actions: card.actions.flatMap((action, i) => stillUnlocked || !privateAction(module, card, action) ? [{
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
                 ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),
-              })),
+                ...(white[i] ? { white: white[i] } : {}),
+              }] : []),
           }];
         });
         return json(200, {
