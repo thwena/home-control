@@ -34,6 +34,8 @@ function notice(text) {
 }
 
 function stateLabel(card) {
+  if (['on', 'off'].includes(card.state) && card.actions.some(action =>
+    action.showsCardState && action.toggleState === card.state)) return '';
   if (!card.temperature) return card.state;
   const { current, target, low, high, unit } = card.temperature;
   const currentLabel = Number.isFinite(current) ? 'Current ' + current + ' ' + unit + ' · ' : '';
@@ -105,13 +107,19 @@ function updateToggle(button, action) {
   else button.setAttribute('aria-pressed', String(state === 'on'));
 }
 
+function updateCardState(output, card) {
+  const label = stateLabel(card);
+  output.textContent = label ?? '';
+  output.hidden = !label;
+}
+
 function showCards(cards) {
   const previous = [...$('cards').children];
   if (previous.length === cards.length && previous.every((node, index) =>
     node.dataset.layout === cardLayout(cards[index]))) {
     previous.forEach((node, index) => {
       const output = node.querySelector('.card-state');
-      if (output) output.textContent = stateLabel(cards[index]);
+      updateCardState(output, cards[index]);
       node.querySelector('.card-state-error').textContent = cards[index].stateError ?? '';
       for (const dialog of node.querySelectorAll('dialog[data-brightness-action]:not([open])')) {
         const action = cards[index].actions.find(action => action.id === dialog.dataset.brightnessAction);
@@ -137,7 +145,9 @@ function showCards(cards) {
     const node = element('article', null, 'card');
     node.dataset.layout = cardLayout(card);
     node.append(element('p', icons[card.kind] ?? 'Device', 'kind'), element('h2', card.label));
-    if (card.state !== null) node.append(element('p', stateLabel(card), 'state card-state'));
+    const output = element('p', null, 'state card-state');
+    updateCardState(output, card);
+    node.append(output);
     const stateError = element('p', card.stateError ?? '', 'card-state-error');
     const feedback = element('p', '', 'card-feedback');
     feedback.setAttribute('role', 'status');
