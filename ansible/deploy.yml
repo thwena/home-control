@@ -35,6 +35,7 @@
       HOME_CONTROL_EDITOR_PASSWORD: "{{ home_control_editor_password | default('') }}"
       HOME_CONTROL_DISPLAY_CREDENTIALS: "{{ home_control_display_credentials | default({}) | to_json }}"
       HOME_CONTROL_PIN: "{{ home_control_pin | default('') | string }}"
+      HOME_CONTROL_ROOM_PINS: "{{ home_control_room_pins | default({}) | to_json }}"
       HA_URL: "{{ home_control_ha_url | default('') }}"
       HOME_CONTROL_HA_INTEGRATION_TOKEN: "{{ home_control_integration_token | default('') }}"
       MEALIE_URL: "{{ home_control_mealie_url | default('') }}"
@@ -160,6 +161,8 @@
           - HOME_CONTROL_DEMO
           - --env
           - HOME_CONTROL_PIN
+          - --env
+          - HOME_CONTROL_ROOM_PINS
           - --env
           - HOME_CONTROL_EDITOR_PASSWORD
           - --env
