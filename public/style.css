@@ -110,3 +110,6 @@ dialog label { color: var(--accent); }
 .editor-check { display: inline-flex; align-items: center; gap: .4rem; }
 .editor-check input { min-height: auto; }
 .editor-action { display: grid; gap: .65rem; width: 100%; padding: .8rem; border: 1px solid var(--glass-line); border-radius: .55rem; }
+
+.color-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.color-control .light-color { width: 44px; height: 44px; padding: .2rem; cursor: pointer; }

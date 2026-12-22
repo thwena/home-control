@@ -7,6 +7,7 @@ export const haServices = [
   'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on',
 ];
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const hexColor = /^#[a-f0-9]{6}$/i;
 const sensitive = /^(cover|lock|script)\./;
 
 export function createHomeAssistant(env, demo) {
@@ -27,6 +28,7 @@ export function createHomeAssistant(env, demo) {
       const target = action.target ?? card.entity;
       return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
         && typeof target === 'string' && entity.test(target)
+        && (action.input === undefined || (action.input === 'color' && action.service === 'light.turn_on'))
         && target.startsWith(action.service.split('.')[0] + '.');
     },
     privateCard: card => sensitive.test(card.entity ?? ''),
@@ -42,16 +44,25 @@ export function createHomeAssistant(env, demo) {
       stateRequests.set(id, { expires: Date.now() + 2000, result });
       return result;
     },
-    async execute(card, action) {
+    async execute(card, action, data) {
       const target = action.target ?? card.entity;
+      let rgb;
+      if (action.input === 'color') {
+        if (typeof data.color !== 'string' || !hexColor.test(data.color) || data.color.length !== 7) {
+          throw new HttpError(400, 'Choose a valid light color.');
+        }
+        rgb = data.color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16));
+      }
       if (demo) {
+        if (rgb) demoStates.set(target, 'on');
         if (action.demoState) demoStates.set(target, action.demoState);
         if (action.service === 'light.toggle') demoStates.set(target, demoStates.get(target) === 'on' ? 'off' : 'on');
         return;
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
       const [domain, service] = action.service.split('.');
-      await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
+      if (rgb) await request('/api/home_control/v1/light-color/' + target, { rgb_color: rgb });
+      else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
       stateRequests.delete(target);
       if (card.entity) stateRequests.delete(card.entity);
     },

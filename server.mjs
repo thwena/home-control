@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import { deviceLifetime, openDevices } from './devices.mjs';
 
 import { dirname, join } from 'node:path';
-import { HttpError, upstream } from './http-client.mjs';
+import { HttpError } from './http-client.mjs';
 import { createHomeAssistant, haServices } from './home-assistant.mjs';
 import { createHomeDisplay, displayCommands } from './home-display.mjs';
+import { createMealie } from './mealie.mjs';
 import { createRoomEditor, loadRooms } from './room-editor.mjs';
 
 const assets = new Map([
@@ -114,7 +115,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
     throw Error('Live browser pairing and the room editor require HTTPS outside loopback.');
   }
   const origin = configuredOrigin.origin;
-  const mealie = demo ? null : upstream(env.MEALIE_URL, env.MEALIE_TOKEN && 'Bearer ' + env.MEALIE_TOKEN, 'Mealie');
+  const mealie = createMealie(env, demo);
   const sessions = new Map();
   const editor = createRoomEditor({
     password: env.HOME_CONTROL_EDITOR_PASSWORD,
@@ -222,6 +223,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
               .map(action => ({
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
+                ...(moduleId(card) === 'home-assistant' && action.input === 'color' ? { input: 'color' } : {}),
               })),
           }];
         });
@@ -231,7 +233,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           protected: Boolean(pin && room.cards.some(card =>
             privateCard(modules.get(moduleId(card)), card) ||
             card.actions.some(action => privateAction(modules.get(moduleId(card)), card, action)))),
-          recipes: Boolean(room.recipes && (mealie || demo)),
+          recipes: Boolean(room.recipes && mealie),
           cards,
         });
       }
@@ -251,38 +253,12 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         if ((action.confirm || module.sensitive(action)) && data.confirmed !== true) {
           throw new HttpError(409, 'Confirm this action first.');
         }
-        await module.execute(card, action);
+        await module.execute(card, action, data);
         return json(200, { accepted: true });
       }
 
-      if (method === 'GET' && route === 'recipes' && room.recipes && (demo || mealie)) {
-        if (!id) {
-          const page = Number(url.searchParams.get('page') ?? 1);
-          if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new HttpError(400, 'Invalid page.');
-          const query = (url.searchParams.get('q') ?? '').slice(0, 100);
-          const params = new URLSearchParams({ page: String(page), perPage: '20', search: query });
-          const data = demo
-            ? { items: 'tomato toast'.includes(query.toLowerCase()) ? [{ slug: 'tomato-toast', name: 'Tomato Toast' }] : [], total_pages: 1 }
-            : await mealie('/api/recipes?' + params);
-          return json(200, {
-            items: (data.items ?? []).filter(recipe => slug.test(recipe.slug))
-              .map(({ slug, name }) => ({ slug, name })),
-            more: page < data.total_pages,
-          });
-        }
-        if (!slug.test(id)) throw new HttpError(404, 'Recipe not found.');
-        if (demo && id !== 'tomato-toast') throw new HttpError(404, 'Recipe not found.');
-        const recipe = demo ? {
-          name: 'Tomato Toast',
-          description: 'A quick lunch.',
-          recipeIngredient: [{ display: 'Bread, tomatoes, olive oil and salt' }],
-          recipeInstructions: [{ text: 'Toast the bread. Add sliced tomato, oil and salt.' }],
-        } : await mealie('/api/recipes/' + id);
-        return json(200, {
-          name: recipe.name, description: recipe.description,
-          ingredients: (recipe.recipeIngredient ?? []).map(item => item.display || item.note).filter(Boolean),
-          steps: (recipe.recipeInstructions ?? []).map(item => item.text).filter(Boolean),
-        });
+      if (method === 'GET' && route === 'recipes' && room.recipes && mealie) {
+        return json(200, await mealie(id, url.searchParams));
       }
 
       throw new HttpError(404, 'Page not found.');
