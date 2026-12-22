@@ -26,12 +26,19 @@ function client(base) {
 }
 
 test('demo serves dashboard, updates states, protects actions and enforces confirmation', async t => {
-  const call = client(await start(t, createApp(config, { HOME_CONTROL_DEMO: '1' })));
+  const setup = structuredClone(config);
+  setup.rooms[0].recipes = true;
+  setup.rooms[0].cards.push({ label: 'Display unlock only', actions: [
+    { id: 'display-unlock-only', label: 'Unlock', service: 'script.turn_on', target: 'script.unlock_display' },
+  ] });
+  setup.rooms[0].cards[0].actions.find(action => action.id === 'lights-off').private = true;
+  const call = client(await start(t, createApp(setup, { HOME_CONTROL_DEMO: '1' })));
   assert.match(await (await call('/')).text(), /Home Control/);
   assert.equal((await call('/app.js')).status, 200);
   assert.equal((await call('/style.css')).status, 200);
   const locked = await (await call('/api/office')).json();
   assert.deepEqual(locked.cards.map(card => card.label), ['Room lighting']);
+  assert.deepEqual(locked.cards[0].actions.map(action => action.id), ['lights-on']);
   assert.equal((await call('/api/office/actions/lights-on', {})).status, 200);
   assert.equal((await (await call('/api/office')).json()).cards[0].state, 'on');
   assert.equal((await call('/api/office/actions/garage-open', { confirmed: true })).status, 403);
@@ -50,7 +57,15 @@ test('demo serves dashboard, updates states, protects actions and enforces confi
   assert.equal((await call('/api/office/actions/garage-open', { confirmed: true }, headers)).status, 200);
   const opened = await fetch(new URL('/api/office', unlock.url), { headers }).then(r => r.json());
   assert.equal(opened.cards.find(card => card.label === 'Garage door').state, 'open');
+  assert.deepEqual(opened.cards.find(card => card.label === 'Room lighting').actions.map(action => action.id),
+    ['lights-on', 'lights-off']);
+  assert.equal(opened.recipes, true);
+  assert.ok(opened.cards.some(card => card.label === 'Display unlock only'));
+  assert.equal((await call('/api/office/actions/lights-on', {}, headers)).status, 200);
   assert.equal((await call('/api/office/lock', {}, headers)).status, 200);
+  const relocked = await (await call('/api/office', undefined, headers)).json();
+  assert.deepEqual(relocked.cards.map(card => card.label), ['Room lighting']);
+  assert.deepEqual(relocked.cards[0].actions.map(action => action.id), ['lights-on']);
   assert.equal((await call('/api/office/actions/garage-close', { confirmed: true }, headers)).status, 403);
 });
 
