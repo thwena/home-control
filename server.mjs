@@ -124,7 +124,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
     ['home-display', display],
   ]);
   const validateRooms = rooms => validate(rooms, modules, pinForRoom);
-  let { rooms, imported } = loadRooms(roomsFile, config.rooms, config.room_imports);
+  let { rooms, imported } = loadRooms(roomsFile, config.rooms, config.room_imports, config.card_imports);
   validateRooms(rooms);
   const configuredOrigin = new URL(env.HOME_CONTROL_ORIGIN ?? 'http://localhost:8080');
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(configuredOrigin.hostname);
