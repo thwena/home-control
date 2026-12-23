@@ -24,8 +24,14 @@ export function createHomeDisplay(displays = {}, env, demo) {
     }
     const displayRequest = (token, errors) => demo || !token ? null
       : upstream(display.url, 'Bearer ' + token, label, { secure: true, errors });
+    const pinnedLayouts = display.pinned_layouts ?? [];
+    if (!Array.isArray(pinnedLayouts) || pinnedLayouts.some(layout =>
+      typeof layout !== 'string' || !layout.trim() || layout.length > 120)) {
+      throw Error('Invalid pinned Home Display layouts for ' + id);
+    }
     targets.set(id, {
       label,
+      pinnedLayouts: new Set(pinnedLayouts),
       control: displayRequest(secret.control_token, { 403: 'Home Display denied the action.' }),
       unlock: displayRequest(secret.unlock_token, {
         403: 'Remote unlock is disabled or the configured unlock credential is not allowed.',
@@ -86,7 +92,10 @@ export function createHomeDisplay(displays = {}, env, demo) {
         return;
       }
       const body = { action: action.command };
-      if (action.command === 'select') body.layout = action.layout;
+      if (action.command === 'select') {
+        body.layout = action.layout;
+        if (target.pinnedLayouts.has(action.layout)) body.action = 'pin';
+      }
       if (widgetCommands.has(action.command)) body.target = action.widget;
       if (action.command === 'announcement.show') {
         body.text = action.message;
