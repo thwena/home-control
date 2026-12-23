@@ -5,7 +5,7 @@ import { HttpError } from './http-client.mjs';
 const lifetime = 15 * 60_000;
 const revision = rooms => createHash('sha256').update(JSON.stringify(rooms)).digest('hex');
 
-export function loadRooms(path, fallback, imports = []) {
+export function loadRooms(path, fallback, imports = [], cardImports = []) {
   let saved;
   if (path) {
     try {
@@ -38,6 +38,22 @@ export function loadRooms(path, fallback, imports = []) {
       }
     }
     imported.add(id);
+  }
+  for (const { id, room: roomId, action: actionId } of cardImports) {
+    if (typeof id !== 'string' || !id || typeof roomId !== 'string' || typeof actionId !== 'string') {
+      throw Error('Card imports require an ID, room, and action.');
+    }
+    const marker = 'card:' + id;
+    if (imported.has(marker)) continue;
+    const source = fallback.find(room => room.id === roomId)?.cards.find(card =>
+      card.actions.some(action => action.id === actionId));
+    if (!source) throw Error('Card import does not exist in inventory: ' + id);
+    const room = rooms.find(room => room.id === roomId);
+    if (!room) continue;
+    const existingIds = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
+    const additions = source.actions.filter(action => !existingIds.has(action.id));
+    if (additions.length) room.cards.push({ ...source, actions: additions });
+    imported.add(marker);
   }
   return { rooms, imported: [...imported] };
 }
