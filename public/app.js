@@ -153,6 +153,11 @@ function showCards(cards) {
     feedback.setAttribute('role', 'status');
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
+    const picker = element('dialog', null, 'white-dialog');
+    picker.setAttribute('aria-label', 'Select camera for ' + card.label);
+    const choices = element('div', null, 'buttons');
+    const pickerFeedback = element('p', '', 'card-feedback');
+    pickerFeedback.setAttribute('role', 'status');
     for (const action of card.actions) {
       const color = action.input === 'color' ? document.createElement('input') : null;
       if (color) {
@@ -189,6 +194,15 @@ function showCards(cards) {
           await refresh();
         }
       };
+      if (action.cameraPicker) {
+        choices.append(button(action.label, async event => {
+          pickerFeedback.textContent = '';
+          if (await sendAction(event.currentTarget, {}, error => { pickerFeedback.textContent = error; })) {
+            picker.close();
+          }
+        }, true));
+        continue;
+      }
       if (action.input === 'white' || action.input === 'brightness') {
         const brightness = action.input === 'brightness';
         const limits = brightness && action.brightness
@@ -230,6 +244,15 @@ function showCards(cards) {
       } else {
         controls.append(triggerButton);
       }
+    }
+    if (choices.childElementCount) {
+      choices.append(button('Cancel', () => picker.close(), true));
+      picker.append(element('h2', 'Select camera'), pickerFeedback, choices);
+      controls.append(button('Select camera', () => {
+        pickerFeedback.textContent = '';
+        picker.showModal();
+      }, true));
+      node.append(picker);
     }
     node.append(controls);
     return node;

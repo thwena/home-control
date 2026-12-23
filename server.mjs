@@ -280,6 +280,8 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
                 ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),
+                ...(moduleId(card) === 'home-display' && ['camera.show', 'camera.hide'].includes(action.command)
+                  ? { cameraPicker: true } : {}),
                 ...actionDetails[i],
               }] : []),
           }];
