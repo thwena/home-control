@@ -39,7 +39,7 @@ export function loadRooms(path, fallback, imports = [], cardImports = []) {
     }
     imported.add(id);
   }
-  for (const { id, room: roomId, action: actionId } of cardImports) {
+  for (const { id, room: roomId, action: actionId, replace_commands: replaceCommands } of cardImports) {
     if (typeof id !== 'string' || !id || typeof roomId !== 'string' || typeof actionId !== 'string') {
       throw Error('Card imports require an ID, room, and action.');
     }
@@ -50,9 +50,23 @@ export function loadRooms(path, fallback, imports = [], cardImports = []) {
     if (!source) throw Error('Card import does not exist in inventory: ' + id);
     const room = rooms.find(room => room.id === roomId);
     if (!room) continue;
+    let existing;
+    if (replaceCommands !== undefined) {
+      if (!Array.isArray(replaceCommands) || !replaceCommands.length ||
+          replaceCommands.some(command => typeof command !== 'string' || !command)) {
+        throw Error('Card import replacement requires commands.');
+      }
+      existing = room.cards.find(card => card.kind === source.kind && card.display === source.display &&
+        (card.label === source.label || card.actions.some(action => action.id === actionId)));
+      if (existing) {
+        existing.actions = existing.actions.filter(action => !replaceCommands.includes(action.command));
+      }
+    }
     const existingIds = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
-    const additions = source.actions.filter(action => !existingIds.has(action.id));
-    if (additions.length) room.cards.push({ ...source, actions: additions });
+    const additions = source.actions.filter(action => !existingIds.has(action.id) &&
+      !existing?.actions.some(entry => entry.command === action.command && entry.widget === action.widget));
+    if (existing) existing.actions.push(...additions);
+    else if (additions.length) room.cards.push({ ...source, actions: additions });
     imported.add(marker);
   }
   return { rooms, imported: [...imported] };
