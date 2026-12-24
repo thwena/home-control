@@ -58,7 +58,7 @@ export function loadRooms(path, fallback, imports = [], cardImports = []) {
       }
       existing = room.cards.find(card => card.kind === source.kind && card.display === source.display &&
         (card.label === source.label || card.actions.some(action => action.id === actionId)));
-      if (existing) {
+      if (existing && existing !== source) {
         existing.actions = existing.actions.filter(action => !replaceCommands.includes(action.command));
       }
     }
