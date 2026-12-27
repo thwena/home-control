@@ -281,7 +281,13 @@ const groceryDone = element('details');
 const grocerySummary = element('summary', 'Checked items');
 const groceryChecked = element('div', null, 'grocery-items');
 groceryDone.append(grocerySummary, groceryChecked);
-groceryCard.append(groceryTitle, groceryForm, groceryFeedback, grocerySync, groceryOpen, groceryDone);
+const groceryClear = button('Clear grocery list', event => {
+  if (groceryWriting || !window.confirm('Remove every item from ' + groceryTitle.textContent + ' in Mealie?')) return;
+  void writeGrocery('clear', { confirmed: true }, event.currentTarget, 'Grocery list cleared.',
+    'Could not clear the grocery list');
+}, true);
+groceryClear.hidden = true;
+groceryCard.append(groceryTitle, groceryForm, groceryFeedback, grocerySync, groceryOpen, groceryDone, groceryClear);
 let groceryRoom;
 let groceryReading;
 let groceryWriting = false;
@@ -300,6 +306,7 @@ function resetGroceries() {
   groceryInput.value = '';
   grocerySnapshot = '';
   groceryDone.open = false;
+  groceryClear.hidden = true;
 }
 
 async function refreshGroceries(room) {
@@ -324,6 +331,7 @@ async function refreshGroceries(room) {
     groceryChecked.replaceChildren(...checked.map(row));
     grocerySummary.textContent = 'Checked items (' + checked.length + ')';
     groceryDone.hidden = !checked.length;
+    groceryClear.hidden = !list.items.length;
   } catch (error) {
     if (groceryRoom === room) grocerySync.textContent = 'Could not refresh groceries. ' + error.message;
   } finally {

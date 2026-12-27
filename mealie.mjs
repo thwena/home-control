@@ -52,6 +52,19 @@ export function createMealieGroceries(env, demo) {
         await request(itemsPath + '/' + itemId, { ...item, checked }, 'PUT');
       }
     },
+    async clear(id, authorize) {
+      const { listItems } = await getList(id);
+      const ids = listItems.filter(item => item.shoppingListId === id && validShoppingList(item.id))
+        .map(item => item.id);
+      if (ids.length !== listItems.length) throw new HttpError(502, 'Mealie returned invalid grocery items.');
+      for (let start = 0; start < ids.length; start += 50) {
+        authorize();
+        const params = new URLSearchParams();
+        for (const itemId of ids.slice(start, start + 50)) params.append('ids', itemId);
+        const result = await request(itemsPath + '?' + params, undefined, 'DELETE');
+        if (result?.error) throw new HttpError(502, 'Mealie could not remove all items.');
+      }
+    },
     async addRecipe(id, recipeId) {
       if (!validShoppingList(recipeId)) throw new HttpError(502, 'Mealie did not return a valid recipe ID.');
       await request(listsPath + '/' + id + '/recipe/' + recipeId, { recipeIncrementQuantity: 1 });

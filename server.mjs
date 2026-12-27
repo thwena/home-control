@@ -333,7 +333,10 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           };
           authorize();
           if (!id) await groceries.add(listId, data.note);
-          else if (id === 'check') await groceries.check(listId, data.itemId, data.checked, authorize);
+          else if (id === 'clear') {
+            if (data.confirmed !== true) throw new HttpError(409, 'Confirm clearing the grocery list first.');
+            await groceries.clear(listId, authorize);
+          } else if (id === 'check') await groceries.check(listId, data.itemId, data.checked, authorize);
           else if (id === 'recipe' && room.recipes && mealie && typeof data.slug === 'string' && data.slug) {
             const recipe = await mealie(data.slug, url.searchParams);
             authorize();
