@@ -208,6 +208,16 @@ function render() {
   const room = rooms[selected];
   const removeRoom = control('Remove room', () => remove(rooms, selected));
   removeRoom.disabled = rooms.length === 1;
+  const shoppingLists = (catalog.shoppingLists ?? []).map(({ id, name }) => [id, name]);
+  if (room.groceryList && !shoppingLists.some(([id]) => id === room.groceryList)) {
+    shoppingLists.push([room.groceryList, 'Saved shopping list']);
+  }
+  const groceryList = choose('Mealie grocery list', [['', 'No grocery card'], ...shoppingLists],
+    room.groceryList ?? '', value => {
+      if (value) room.groceryList = value;
+      else delete room.groceryList;
+      dirty = true;
+    });
   $('room').replaceChildren(
     row(choose('Room', rooms.map((entry, index) => [String(index), entry.name || entry.id]), String(selected),
       value => { selected = Number(value); render(); }),
@@ -220,6 +230,8 @@ function render() {
     }), removeRoom),
     row(textField('Room name', room, 'name', true), textField('Room URL ID', room, 'id', true),
       checkbox('Show recipes', room, 'recipes')),
+    row(groceryList),
+    ...(catalog.groceryError ? [node('p', catalog.groceryError)] : []),
   );
   $('room-cards').replaceChildren(...room.cards.map((card, index) => renderCard(room, card, index)));
 }

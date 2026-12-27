@@ -18,10 +18,10 @@ export function serviceUrl(base, label, secure = false) {
 export function upstream(base, token, label, options = {}) {
   if (!base || !token) return null;
   const url = serviceUrl(base, label, options.secure);
-  return async (path, body) => {
+  return async (path, body, method = body === undefined ? 'GET' : 'POST') => {
     try {
       const response = await fetch(url + path, {
-        method: body === undefined ? 'GET' : 'POST',
+        method,
         headers: {
           [options.header ?? 'Authorization']: token,
           'Content-Type': 'application/json',

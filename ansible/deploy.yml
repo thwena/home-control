@@ -40,6 +40,7 @@
       HOME_CONTROL_HA_INTEGRATION_TOKEN: "{{ home_control_integration_token | default('') }}"
       MEALIE_URL: "{{ home_control_mealie_url | default('') }}"
       MEALIE_TOKEN: "{{ home_control_mealie_token | default('') }}"
+      MEALIE_GROCERY_TOKEN: "{{ home_control_mealie_grocery_token | default('') }}"
 
   pre_tasks:
     - name: Check deployment settings
@@ -175,6 +176,7 @@
           - MEALIE_URL
           - --env
           - MEALIE_TOKEN
+          - MEALIE_GROCERY_TOKEN
           - "{{ home_control_image }}"
           - node
           - --input-type=module

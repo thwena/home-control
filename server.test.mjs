@@ -482,3 +482,67 @@ test('room PINs override the shared PIN on room pages and the master dashboard',
   const officeHeaders = { cookie: officeDevice.headers.get('set-cookie').split(';')[0] };
   assert.equal((await call('/room/office/api/office/unlock', { pin: '0123' }, officeHeaders)).status, 200);
 });
+
+test('Kitchen groceries use the configured Mealie list and separate credentials', async t => {
+  const listId = '11111111-1111-4111-8111-111111111111';
+  const itemId = '22222222-2222-4222-8222-222222222222';
+  const recipeId = '33333333-3333-4333-8333-333333333333';
+  const otherId = '44444444-4444-4444-8444-444444444444';
+  const lists = '/api/households/shopping/lists';
+  const items = '/api/households/shopping/items';
+  const requests = [];
+  let listItems = [];
+  let failCheck = false;
+  const mealie = await start(t, createServer(async (request, response) => {
+    let input = '';
+    for await (const chunk of request) input += chunk;
+    const body = input ? JSON.parse(input) : null;
+    const { url, method, headers } = request;
+    requests.push({ url, method, token: headers.authorization, body });
+    let result;
+    if (url === lists + '/' + listId) result = { id: listId, name: 'Groceries', listItems };
+    else if (url === items && method === 'POST') {
+      const item = { id: itemId, ...body };
+      listItems.push(item);
+      result = item;
+    } else if (url === items + '/' + itemId && method === 'PUT') {
+      if (failCheck) response.statusCode = 403;
+      else listItems[0] = body;
+      result = {};
+    } else if (url === '/api/recipes/tomato-toast') result = { id: recipeId, name: 'Tomato Toast' };
+    else if (url === lists + '/' + listId + '/recipe/' + recipeId && method === 'POST') result = {};
+    else { response.statusCode = 404; result = {}; }
+    response.end(JSON.stringify(result));
+  }));
+  const setup = structuredClone(config);
+  Object.assign(setup.rooms.find(room => room.id === 'kitchen'), { recipes: true, groceryList: listId });
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const call = client(await start(t, createApp(setup, {
+    HOME_CONTROL_PIN: '1234', MEALIE_URL: mealie, MEALIE_TOKEN: 'recipe-token',
+    MEALIE_GROCERY_TOKEN: 'grocery-token',
+  }, devices)));
+  const prefix = '/room/kitchen/api/';
+  const paired = await call(prefix + 'pair', { code: devices.create('Fridge', 'kitchen') });
+  const headers = { cookie: paired.headers.get('set-cookie').split(';')[0] };
+  const groceryPath = prefix + 'kitchen/groceries';
+  assert.equal((await call(groceryPath)).status, 401);
+  assert.equal((await call(prefix + 'office/groceries', undefined, headers)).status, 404);
+  assert.equal((await call(groceryPath, { note: ' milk ', shoppingListId: otherId }, headers)).status, 200);
+  assert.equal(requests.at(-1).body.shoppingListId, listId);
+  assert.equal((await (await call(groceryPath, undefined, headers)).json()).items[0].label, 'milk');
+  listItems[0].checked = true;
+  assert.equal((await (await call(groceryPath, undefined, headers)).json()).items[0].checked, true);
+  assert.equal((await call(groceryPath + '/check', { itemId: otherId, checked: false }, headers)).status, 404);
+  assert.equal((await call(groceryPath + '/check', { itemId, checked: false }, headers)).status, 200);
+  assert.equal(listItems[0].checked, false);
+  failCheck = true;
+  assert.equal((await call(groceryPath + '/check', { itemId, checked: true }, headers)).status, 403);
+  assert.equal((await (await call(groceryPath, undefined, headers)).json()).items[0].checked, false);
+  assert.equal((await call(groceryPath + '/recipe', { slug: 'tomato-toast', listId: otherId }, headers)).status, 200);
+  assert.deepEqual(requests.slice(-2).map(({ url, token }) => [url, token]), [
+    ['/api/recipes/tomato-toast', 'Bearer recipe-token'],
+    [lists + '/' + listId + '/recipe/' + recipeId, 'Bearer grocery-token'],
+  ]);
+  assert.ok(requests.filter(r => r.url.startsWith('/api/households/')).every(r => r.token === 'Bearer grocery-token'));
+});
