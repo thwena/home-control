@@ -176,6 +176,7 @@
           - MEALIE_URL
           - --env
           - MEALIE_TOKEN
+          - --env
           - MEALIE_GROCERY_TOKEN
           - "{{ home_control_image }}"
           - node
