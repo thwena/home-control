@@ -82,7 +82,7 @@ function saveRooms(path, rooms, imported) {
   }
 }
 
-export function createRoomEditor({ password, path, imported, validate, getRooms, updateRooms, readBody, same, catalog }) {
+export function createRoomEditor({ password, path, imported, validate, getRooms, updateRooms, readBody, same, catalog, shoppingLists }) {
   if (!password) return null;
   if (password.length < 16) throw Error('Set an editor password of at least 16 characters.');
   const sessions = new Map();
@@ -123,8 +123,19 @@ export function createRoomEditor({ password, path, imported, validate, getRooms,
     if (!active()) throw new HttpError(401, 'Sign in to the room editor.');
     if (pathname !== '/api/editor/rooms') throw new HttpError(404, 'Page not found.');
     if (request.method === 'GET') {
+      let lists = [];
+      let groceryError = shoppingLists ? null : 'Configure the Mealie grocery credential to choose a list.';
+      if (shoppingLists) {
+        try {
+          lists = await shoppingLists();
+          if (!lists.length) groceryError = 'No Mealie shopping lists are available.';
+        } catch (error) {
+          groceryError = error.status ? error.message : 'Mealie shopping lists are unavailable.';
+        }
+      }
+      if (!active()) throw new HttpError(401, 'Sign in to the room editor.');
       const rooms = getRooms();
-      return json(200, { rooms, revision: revision(rooms), catalog });
+      return json(200, { rooms, revision: revision(rooms), catalog: { ...catalog, shoppingLists: lists, groceryError } });
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const data = await readBody(request, 128 * 1024);

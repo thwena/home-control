@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { HttpError } from './http-client.mjs';
 import { createHomeAssistant, haServices } from './home-assistant.mjs';
 import { createHomeDisplay, displayCommands } from './home-display.mjs';
-import { createMealie } from './mealie.mjs';
+import { createMealie, createMealieGroceries, validShoppingList } from './mealie.mjs';
 import { createRoomEditor, loadRooms } from './room-editor.mjs';
 
 const assets = new Map([
@@ -62,6 +62,9 @@ function validate(rooms, modules, pinForRoom) {
     if (typeof room?.id !== 'string' || !slug.test(room.id) || !room.name
         || roomIds.has(room.id) || !Array.isArray(room.cards)) {
       throw Error('Invalid or duplicate room.');
+    }
+    if (room.groceryList !== undefined && !validShoppingList(room.groceryList)) {
+      throw Error('Choose a valid Mealie shopping list for ' + room.id + '.');
     }
     roomIds.add(room.id);
     const actionIds = new Set();
@@ -133,6 +136,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
   }
   const origin = configuredOrigin.origin;
   const mealie = createMealie(env, demo);
+  const groceries = createMealieGroceries(env, demo);
   const sessions = new Map();
   const editor = createRoomEditor({
     password: env.HOME_CONTROL_EDITOR_PASSWORD,
@@ -147,6 +151,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
     readBody,
     same,
     catalog: { displays: display.targets, haServices, displayCommands },
+    shoppingLists: groceries && groceries.lists,
   });
   let failures = 0;
   let retryAfter = 0;
@@ -293,6 +298,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             privateCard(modules.get(moduleId(card)), card) ||
             card.actions.some(action => privateAction(modules.get(moduleId(card)), card, action)))),
           recipes: Boolean(room.recipes && mealie),
+          groceries: Boolean(room.groceryList && groceries),
           cards,
         });
       }
@@ -314,6 +320,27 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         }
         await module.execute(card, action, data);
         return json(200, { accepted: true });
+      }
+
+      if (route === 'groceries' && room.groceryList && groceries) {
+        const listId = room.groceryList;
+        if (method === 'GET' && !id) return json(200, await groceries.read(listId));
+        if (method === 'POST') {
+          const data = await readBody(request);
+          const authorize = () => {
+            if (authenticatedDevice() !== deviceId) throw new HttpError(401, 'Pair this browser first.');
+            if (!rooms.includes(room)) throw new HttpError(409, 'Room configuration changed. Refresh the dashboard.');
+          };
+          authorize();
+          if (!id) await groceries.add(listId, data.note);
+          else if (id === 'check') await groceries.check(listId, data.itemId, data.checked, authorize);
+          else if (id === 'recipe' && room.recipes && mealie && typeof data.slug === 'string' && data.slug) {
+            const recipe = await mealie(data.slug, url.searchParams);
+            authorize();
+            await groceries.addRecipe(listId, recipe.id);
+          } else throw new HttpError(404, 'Grocery action not found.');
+          return json(200, { accepted: true });
+        }
       }
 
       if (method === 'GET' && route === 'recipes' && room.recipes && mealie) {

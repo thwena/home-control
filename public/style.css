@@ -132,3 +132,10 @@ button[data-toggle-state="off"]:hover { background: #414552; }
 .card-state-error, .card-feedback { font-size: .875rem; margin: 0; }
 .card-state-error { color: #ffbdaf; }
 .card-state-error:empty, .card-feedback:empty { display: none; }
+
+.grocery-card:not([hidden]) { display: grid; gap: .75rem; }
+.grocery-entry input { flex: 1 1 12rem; min-width: 0; }
+.grocery-items { display: grid; gap: .5rem; }
+.grocery-items button { min-height: 48px; text-align: start; }
+.grocery-card summary { min-height: 44px; display: list-item; cursor: pointer; padding-block: .65rem; }
+.grocery-card p:empty { display: none; }

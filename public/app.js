@@ -259,6 +259,106 @@ function showCards(cards) {
   }));
 }
 
+const groceryCard = element('section', null, 'card grocery-card');
+groceryCard.hidden = true;
+$('recipes').before(groceryCard);
+const groceryTitle = element('h2', 'Grocery list');
+const groceryForm = element('form', null, 'buttons grocery-entry');
+const groceryInput = element('input');
+groceryInput.setAttribute('aria-label', 'Grocery item');
+groceryInput.placeholder = 'Add an item';
+groceryInput.maxLength = 200;
+groceryInput.required = true;
+const groceryAdd = element('button', 'Add');
+groceryAdd.type = 'submit';
+groceryForm.append(groceryInput, groceryAdd);
+const groceryFeedback = element('p');
+groceryFeedback.setAttribute('role', 'status');
+const grocerySync = element('p');
+grocerySync.setAttribute('role', 'status');
+const groceryOpen = element('div', null, 'grocery-items');
+const groceryDone = element('details');
+const grocerySummary = element('summary', 'Checked items');
+const groceryChecked = element('div', null, 'grocery-items');
+groceryDone.append(grocerySummary, groceryChecked);
+groceryCard.append(groceryTitle, groceryForm, groceryFeedback, grocerySync, groceryOpen, groceryDone);
+let groceryRoom;
+let groceryReading;
+let groceryWriting = false;
+let grocerySnapshot = '';
+let groceryVersion = 0;
+
+function resetGroceries() {
+  ++groceryVersion;
+  groceryRoom = null;
+  groceryCard.hidden = true;
+  groceryOpen.replaceChildren();
+  groceryChecked.replaceChildren();
+  groceryFeedback.textContent = '';
+  grocerySync.textContent = '';
+  groceryTitle.textContent = 'Grocery list';
+  groceryInput.value = '';
+  grocerySnapshot = '';
+  groceryDone.open = false;
+}
+
+async function refreshGroceries(room) {
+  if (groceryReading === room || groceryRoom !== room || groceryWriting) return;
+  groceryReading = room;
+  const version = groceryVersion;
+  try {
+    const list = await api(room.id + '/groceries');
+    if (groceryRoom !== room || version !== groceryVersion) return;
+    grocerySync.textContent = '';
+    const snapshot = JSON.stringify(list);
+    if (snapshot === grocerySnapshot) return;
+    grocerySnapshot = snapshot;
+    groceryTitle.textContent = list.name || 'Grocery list';
+    const unchecked = list.items.filter(item => !item.checked);
+    const checked = list.items.filter(item => item.checked);
+    const row = item => button((item.checked ? 'Undo: ' : 'Check off: ') + item.label, e => {
+      void writeGrocery('check', { itemId: item.id, checked: !item.checked }, e.currentTarget,
+        item.checked ? 'Item restored.' : 'Item checked off.', 'Could not update item');
+    }, true);
+    groceryOpen.replaceChildren(...(unchecked.length ? unchecked.map(row) : [element('p', 'No unchecked items.')]));
+    groceryChecked.replaceChildren(...checked.map(row));
+    grocerySummary.textContent = 'Checked items (' + checked.length + ')';
+    groceryDone.hidden = !checked.length;
+  } catch (error) {
+    if (groceryRoom === room) grocerySync.textContent = 'Could not refresh groceries. ' + error.message;
+  } finally {
+    if (groceryReading === room) groceryReading = null;
+  }
+}
+
+async function writeGrocery(action, data, trigger, success, failure, feedback = groceryFeedback) {
+  const room = groceryRoom;
+  if (!room || room !== view.room || groceryWriting) return false;
+  ++groceryVersion;
+  groceryWriting = true;
+  trigger.disabled = true;
+  feedback.textContent = '';
+  try {
+    await api(room.id + '/groceries' + (action ? '/' + action : ''), data);
+    if (groceryRoom === room) feedback.textContent = success;
+    return true;
+  } catch (error) {
+    if (groceryRoom === room) feedback.textContent = failure + '. ' + error.message;
+    return false;
+  } finally {
+    trigger.disabled = false;
+    groceryWriting = false;
+    if (groceryRoom) void refreshGroceries(groceryRoom);
+  }
+}
+
+groceryForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const item = groceryInput.value;
+  if (await writeGrocery('', { note: item }, groceryAdd, 'Item added.', 'Could not add item')
+      && groceryInput.value === item) groceryInput.value = '';
+});
+
 async function refresh() {
   const room = view.room;
   if (!room) return;
@@ -273,6 +373,11 @@ async function refresh() {
     $('access').textContent = data.unlocked ? 'Lock controls' : 'Protected controls';
     const loadRecipes = data.recipes && $('recipes').hidden;
     $('recipes').hidden = !data.recipes;
+    if (data.groceries) {
+      groceryRoom = room;
+      groceryCard.hidden = false;
+      void refreshGroceries(room);
+    } else if (groceryRoom) resetGroceries();
     showCards(data.cards);
     if (loadRecipes) void recipes();
   } catch (error) {
@@ -300,6 +405,14 @@ async function recipes(page = 1, id = '') {
         const list = element(tag);
         list.append(...items.map(item => element('li', item)));
         recipe.append(element('h4', label), list);
+      }
+      if (groceryRoom === room) {
+        const feedback = element('p');
+        feedback.setAttribute('role', 'status');
+        recipe.append(button('Add ingredients to grocery list', event => {
+          void writeGrocery('recipe', { slug: id }, event.currentTarget, 'Ingredients added.',
+            'Could not add ingredients', feedback);
+        }, true), feedback);
       }
       results.append(recipe);
       return;
@@ -363,6 +476,7 @@ $('pin-form').addEventListener('submit', async event => {
 
 function showPairing() {
   ++view.generation;
+  resetGroceries();
   view.room = null;
   view.unlocked = false;
   view.expires = null;
@@ -401,6 +515,7 @@ try {
       return;
     }
     ++recipeRequest;
+    resetGroceries();
     view.room = scoped ? rooms[0] : rooms.find(room => '#' + room.id === location.hash) ?? rooms[0];
     view.expires = null;
     view.unlocked = false;

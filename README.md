@@ -199,3 +199,17 @@ its entity on a room action using `scene.turn_on` or `script.turn_on`.
 For example, a Kitchen **Cooking** scene can set task lights to bright white,
 and **Evening** can dim them. Grant the exact action and entity in Home Control
 Permissions. Script buttons retain the existing PIN and confirmation rules.
+
+### Kitchen groceries
+
+Keep the existing recipe token in `MEALIE_TOKEN`. Set `MEALIE_GROCERY_TOKEN`
+separately, or set `home_control_mealie_grocery_token` in Ansible Vault. Use a
+dedicated non-admin Mealie account in the household that owns the list, with
+only the permissions needed to use that list. Home Control keeps that token
+server-side and allows writes only to the list selected for the paired room.
+
+In **Edit rooms → Kitchen**, choose a **Mealie grocery list** and save. The
+grocery card appears on the Kitchen tab and the paired Kitchen room page.
+Keep **Show recipes** enabled for the recipe detail's **Add ingredients to
+grocery list** button. Mealie owns the list and Home Control refreshes it
+while the dashboard is visible. Open **Checked items** to undo a check-off.
