@@ -509,6 +509,10 @@ test('Kitchen groceries use the configured Mealie list and separate credentials'
       if (failCheck) response.statusCode = 403;
       else listItems[0] = body;
       result = {};
+    } else if (url.startsWith(items + '?') && method === 'DELETE') {
+      const ids = new URL(url, origin).searchParams.getAll('ids');
+      listItems = listItems.filter(item => !ids.includes(item.id));
+      result = { error: false };
     } else if (url === '/api/recipes/tomato-toast') result = { id: recipeId, name: 'Tomato Toast' };
     else if (url === lists + '/' + listId + '/recipe/' + recipeId && method === 'POST') result = {};
     else { response.statusCode = 404; result = {}; }
@@ -544,5 +548,12 @@ test('Kitchen groceries use the configured Mealie list and separate credentials'
     ['/api/recipes/tomato-toast', 'Bearer recipe-token'],
     [lists + '/' + listId + '/recipe/' + recipeId, 'Bearer grocery-token'],
   ]);
+  listItems.push({ id: recipeId, shoppingListId: listId, note: 'Bread', checked: true });
+  assert.equal((await call(groceryPath + '/clear', {}, headers)).status, 409);
+  assert.equal(listItems.length, 2);
+  assert.equal((await call(groceryPath + '/clear', { confirmed: true, listId: otherId, ids: [otherId] }, headers)).status, 200);
+  assert.equal(requests.at(-1).method, 'DELETE');
+  assert.deepEqual(new URL(requests.at(-1).url, origin).searchParams.getAll('ids'), [itemId, recipeId]);
+  assert.deepEqual((await (await call(groceryPath, undefined, headers)).json()).items, []);
   assert.ok(requests.filter(r => r.url.startsWith('/api/households/')).every(r => r.token === 'Bearer grocery-token'));
 });
