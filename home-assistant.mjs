@@ -1,6 +1,7 @@
 import { HttpError, upstream } from './http-client.mjs';
 
 export const haServices = [
+  'button.press',
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
   'media_player.media_play', 'media_player.media_pause',
   'media_player.volume_up', 'media_player.volume_down',
