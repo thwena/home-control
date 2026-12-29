@@ -5,7 +5,7 @@ export const haServices = [
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
   'media_player.media_play_pause', 'media_player.media_play', 'media_player.media_pause', 'media_player.play_media',
   'media_player.media_previous_track', 'media_player.media_next_track',
-  'media_player.volume_up', 'media_player.volume_down',
+  'media_player.volume_up', 'media_player.volume_down', 'media_player.shuffle_set',
   'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'scene.turn_on', 'climate.set_temperature',
 ];
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
@@ -95,6 +95,11 @@ export function createHomeAssistant(env, demo) {
       return true;
     },
     async toggleState(card, action) {
+      if (action.service === 'media_player.shuffle_set') {
+        const result = await this.state({ entity: action.target ?? card.entity });
+        if (typeof result?.media?.shuffle !== 'boolean') return 'unknown';
+        return result.media.shuffle ? 'shuffle-on' : 'shuffle-off';
+      }
       if (action.service === playbackToggle) {
         const result = await this.state({ entity: action.target ?? card.entity });
         const state = result?.state ?? result;
@@ -172,7 +177,12 @@ export function createHomeAssistant(env, demo) {
         if (state === 'unknown') throw new HttpError(409, 'Playback state is unavailable. Check the player’s state permission.');
         service = state === 'playing' ? 'media_pause' : 'media_play';
       }
-      if (action.service === 'media_player.play_media') {
+      if (action.service === 'media_player.shuffle_set') {
+        stateRequests.delete(target);
+        const state = await this.toggleState(card, action);
+        if (state === 'unknown') throw new HttpError(409, 'Shuffle state is unavailable for this player.');
+        await request('/api/home_control/v1/music-shuffle/' + target, { shuffle: state === 'shuffle-off' });
+      } else if (action.service === 'media_player.play_media') {
         await request('/api/home_control/v1/music-playback/' + target, {
           media_id: action.mediaUri, pre_roll: action.preRoll === true,
         });
