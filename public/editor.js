@@ -239,21 +239,7 @@ function render() {
     }), removeRoom),
     row(textField('Room name', room, 'name', true), textField('Room URL ID', room, 'id', true),
       checkbox('Show recipes', room, 'recipes')),
-    row(groceryList, control('Add music card', () => {
-      const ids = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
-      const controls = [
-        ['Play / Pause', 'media_play_pause'], ['Previous', 'media_previous_track'],
-        ['Next', 'media_next_track'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
-      ];
-      const actions = controls.map(([label, service]) => {
-        const id = uniqueId(ids, service.replaceAll('_', '-'));
-        ids.add(id);
-        return { id, label, service: 'media_player.' + service };
-      });
-      room.cards.push({ label: 'Music', kind: 'music', actions });
-      dirty = true;
-      render();
-    })),
+    row(groceryList),
     ...(catalog.groceryError ? [node('p', catalog.groceryError)] : []),
   );
   $('room-cards').replaceChildren(...room.cards.map((card, index) => renderCard(room, card, index)));
@@ -286,6 +272,22 @@ $('editor-sign-in').addEventListener('submit', async event => {
 });
 $('add-card').addEventListener('click', () => {
   rooms[selected].cards.push({ label: '', actions: [] });
+  dirty = true;
+  render();
+});
+$('add-music-card').addEventListener('click', () => {
+  const room = rooms[selected];
+  const ids = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
+  const controls = [
+    ['Play / Pause', 'media_play_pause'], ['Previous', 'media_previous_track'],
+    ['Next', 'media_next_track'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
+  ];
+  const actions = controls.map(([label, service]) => {
+    const id = uniqueId(ids, service.replaceAll('_', '-'));
+    ids.add(id);
+    return { id, label, service: 'media_player.' + service };
+  });
+  room.cards.push({ label: 'Music', kind: 'music', actions });
   dirty = true;
   render();
 });
