@@ -280,7 +280,7 @@ $('add-music-card').addEventListener('click', () => {
   const ids = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
   const controls = [
     ['Play / Pause', 'media_play_pause'], ['Previous', 'media_previous_track'],
-    ['Next', 'media_next_track'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
+    ['Next', 'media_next_track'], ['Shuffle', 'shuffle_set'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
   ];
   const actions = controls.map(([label, service]) => {
     const id = uniqueId(ids, service.replaceAll('_', '-'));
