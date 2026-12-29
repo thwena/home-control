@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const roomPath = /^\/room\/[a-z0-9][a-z0-9_-]*\/?$/.test(location.pathname) ? location.pathname.replace(/\/$/, '') : '';
 if (roomPath) document.querySelector('.brand').href = roomPath;
 const view = { generation: 0, room: null, unlocked: false, busy: false, expires: null };
+let musicOutput = 'living-room';
 const icons = { light: 'Light', audio: 'Audio', access: 'Access', power: 'Power', display: 'Display' };
 
 function element(tag, text, className) {
@@ -47,7 +48,7 @@ function cardLayout(card) {
   const t = card.temperature;
   const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
     [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
-  return JSON.stringify([card.label, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  return JSON.stringify([card.label, card.musicOutput, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -108,7 +109,8 @@ function updateToggle(button, action) {
 }
 
 function updateCardState(output, card) {
-  const label = stateLabel(card);
+  const track = card.kind === 'music' && [card.media?.media_title, card.media?.media_artist].filter(Boolean).join(' — ');
+  const label = [stateLabel(card), track].filter(Boolean).join(' · ');
   output.textContent = label ?? '';
   output.hidden = !label;
 }
@@ -148,6 +150,27 @@ function showCards(cards) {
     const output = element('p', null, 'state card-state');
     updateCardState(output, card);
     node.append(output);
+    if (card.musicOutput) {
+      const label = element('label', 'Playback output ');
+      const select = element('select');
+      for (const [value, name] of [['living-room', 'Living Room'], ['whole-house', 'Whole house']]) {
+        const option = element('option', name);
+        option.value = value;
+        select.append(option);
+      }
+      select.value = card.musicOutput;
+      select.addEventListener('change', () => {
+        if (view.busy) {
+          select.value = card.musicOutput;
+          return;
+        }
+        musicOutput = select.value;
+        showCards([]);
+        void refresh();
+      });
+      label.append(select);
+      node.append(label);
+    }
     const stateError = element('p', card.stateError ?? '', 'card-state-error');
     const feedback = element('p', '', 'card-feedback');
     feedback.setAttribute('role', 'status');
@@ -179,7 +202,8 @@ function showCards(cards) {
         trigger.disabled = true;
         feedback.textContent = '';
         try {
-          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values });
+          await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values,
+            ...(card.musicOutput ? { musicOutput: card.musicOutput } : {}) });
           if (selected === view.room) feedback.textContent = 'Command sent.';
           return true;
         } catch (error) {
@@ -372,7 +396,7 @@ async function refresh() {
   if (!room) return;
   const generation = ++view.generation;
   try {
-    const data = await api(room.id);
+    const data = await api(room.id + (musicOutput === 'whole-house' ? '?music=whole-house' : ''));
     if (generation !== view.generation) return;
     view.unlocked = data.unlocked;
     view.expires = data.expires;
@@ -524,6 +548,7 @@ try {
     }
     ++recipeRequest;
     resetGroceries();
+    musicOutput = 'living-room';
     view.room = scoped ? rooms[0] : rooms.find(room => '#' + room.id === location.hash) ?? rooms[0];
     view.expires = null;
     view.unlocked = false;

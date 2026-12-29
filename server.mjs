@@ -249,12 +249,17 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
       }
 
       if (method === 'GET' && !route) {
-        const visible = room.cards.map(card => ({ card, module: modules.get(moduleId(card)) }))
+        const wholeHouse = url.searchParams.get('music') === 'whole-house';
+        const visible = room.cards.map(card => ({
+          card, module: modules.get(moduleId(card)),
+          stateCard: wholeHouse && moduleId(card) === 'home-assistant' && card.wholeHouseEntity
+            ? { ...card, entity: card.wholeHouseEntity } : card,
+        }))
           .filter(({ card, module }) => (card.actions.length || card.entity || card.display)
             && (unlocked || !requiresCardAccess(module, card)));
-        const details = await Promise.all(visible.map(async ({ card, module }) => {
+        const details = await Promise.all(visible.map(async ({ card, module, stateCard }) => {
           const [state, actionDetails] = await Promise.all([
-            module.state(card),
+            module.state(stateCard),
             Promise.all(card.actions.map(async action => {
               if (!unlocked && privateAction(module, card, action)) return {};
               if (['color', 'white'].includes(action.input)) return { white: await module.whiteFor?.(card, action) };
@@ -270,7 +275,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           return { state, actionDetails };
         }));
         const stillUnlocked = unlocked && sessions.get(token) === session && session.expires > Date.now();
-        const cards = visible.flatMap(({ card, module }, index) => {
+        const cards = visible.flatMap(({ card, module, stateCard }, index) => {
           if (!stillUnlocked && requiresCardAccess(module, card)) return [];
           const { state, actionDetails } = details[index];
           return [{
@@ -278,6 +283,9 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             kind: card.kind ?? 'device',
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.stateError ? { stateError: state.stateError } : {}),
+            ...(card.kind === 'music' && state?.media ? { media: state.media } : {}),
+            ...(moduleId(card) === 'home-assistant' && card.wholeHouseEntity
+              ? { musicOutput: stateCard === card ? 'living-room' : 'whole-house' } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.flatMap((action, i) =>
               (stillUnlocked || !privateAction(module, card, action))
@@ -318,7 +326,14 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         if ((action.confirm || module.sensitive(action)) && data.confirmed !== true) {
           throw new HttpError(409, 'Confirm this action first.');
         }
-        await module.execute(card, action, data);
+        if (data.musicOutput === 'whole-house') {
+          if (moduleId(card) !== 'home-assistant' || !card.wholeHouseEntity) {
+            throw new HttpError(400, 'Whole house playback is unavailable on this card.');
+          }
+          await module.execute({ ...card, entity: card.wholeHouseEntity }, { ...action, preRoll: false }, data);
+        } else {
+          await module.execute(card, action, data);
+        }
         return json(200, { accepted: true });
       }
 

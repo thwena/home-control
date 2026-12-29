@@ -213,3 +213,31 @@ grocery card appears on the Kitchen tab and the paired Kitchen room page.
 Keep **Show recipes** enabled for the recipe detail's **Add ingredients to
 grocery list** button. Mealie owns the list and Home Control refreshes it
 while the dashboard is visible. Open **Checked items** to undo a check-off.
+
+### Music Assistant
+
+Install Home Control Permissions 0.3.8 or later. Identify the Pi’s Music Assistant
+`media_player.*` entity in Home Assistant. Confirm the player provider is
+Squeezelite or Slimproto and verify that playing on it reaches the Pi, especially
+if another player has the same name. Set that entity in the HA playback
+automation and pre-roll script before enabling the controls.
+
+Grant state reads and the playback actions you need for that exact entity in
+Home Control Permissions. In **Edit rooms**, select **Kitchen**, choose
+**Add music card**, and set its HA entity. Remove any step buttons you do not
+want exposed. Unsupported controls are hidden using the player's feature flags.
+
+To add a favorite, add a button to the music card with action
+`media_player.play_media` and a Music Assistant URI such as
+`library://playlist/42`. For the Living Room TV, optionally enable **Wake Living
+Room TV before playback** and grant `script.turn_on` on
+`script.living_room_play_music_with_preroll`. The integration passes only the
+configured media URI and uses the script's default settle time. Use the existing paired Kitchen kiosk at `/room/kitchen`. The card controls
+the Living Room player and TV from the Kitchen dashboard.
+
+For the Kitchen music card, optionally enter the Music Assistant group’s HA
+entity in **Whole house group entity ID**. Grant the group the same state and
+playback permissions you want available to the Kitchen. The output selector
+starts on **Living Room** when you open the room. **Whole house** routes
+favorites and transport controls to the group and skips the Living Room TV
+pre-roll.
