@@ -114,6 +114,17 @@ export function createHomeAssistant(env, demo) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.brightness;
     },
+    async library(target, data) {
+      if (!request) throw new HttpError(503, 'Music Assistant library is unavailable.');
+      if (data.operation === 'play') {
+        await request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true });
+        stateRequests.delete(target);
+        return { accepted: true };
+      }
+      return request('/api/home_control/v1/music-library/' + target, {
+        kind: data.kind, query: data.query, page: data.page, favorites: data.favorites,
+      });
+    },
     async execute(card, action, data) {
       const target = action.target ?? card.entity;
       let lightColor;

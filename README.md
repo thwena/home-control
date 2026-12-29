@@ -241,3 +241,13 @@ playback permissions you want available to the Kitchen. The output selector
 starts on **Living Room** when you open the room. **Whole house** routes
 favorites and transport controls to the group and skips the Living Room TV
 pre-roll.
+
+#### Browse the Music Assistant library
+
+With Home Control Permissions 0.3.10 or later, grant
+`media_player.browse_media` and `media_player.play_media` on each Music
+Assistant player or group configured on the Music card. **Browse music** opens
+the selected output's Music Assistant library. Filter by category, search
+saved items, or show favorites only. Selecting an item starts it on that
+output. Browsing uses the Music Assistant library exposed to Home Assistant.
+The Living Room TV layout follows the existing HA playback automation.

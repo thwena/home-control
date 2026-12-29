@@ -48,7 +48,7 @@ function cardLayout(card) {
   const t = card.temperature;
   const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
     [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
-  return JSON.stringify([card.label, card.musicOutput, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -178,6 +178,9 @@ function showCards(cards) {
     feedback.setAttribute('role', 'status');
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
+    if (card.musicLibrary !== undefined) {
+      controls.append(button('Browse music', () => browseMusic(view.room, card), true));
+    }
     const picker = element('dialog', null, 'white-dialog');
     picker.setAttribute('aria-label', 'Select camera for ' + card.label);
     const choices = element('div', null, 'buttons');
@@ -283,6 +286,89 @@ function showCards(cards) {
     node.append(controls);
     return node;
   }));
+}
+
+function browseMusic(room, card) {
+  const dialog = element('dialog', null, 'white-dialog');
+  dialog.setAttribute('aria-label', 'Browse music');
+  const form = element('form', null, 'buttons');
+  const category = element('select');
+  category.setAttribute('aria-label', 'Music category');
+  for (const [value, label] of [['playlist', 'Playlists'], ['album', 'Albums'], ['artist', 'Artists'],
+    ['track', 'Songs'], ['radio', 'Radio']]) {
+    const option = element('option', label);
+    option.value = value;
+    category.append(option);
+  }
+  const search = element('input');
+  search.type = 'search';
+  search.placeholder = 'Search library';
+  search.setAttribute('aria-label', 'Search library');
+  search.maxLength = 60;
+  const favorite = element('input');
+  favorite.type = 'checkbox';
+  const favoriteLabel = element('label');
+  favoriteLabel.append(favorite, ' Favorites only');
+  const submit = element('button', 'Search');
+  form.append(category, search, submit);
+  const status = element('p');
+  status.setAttribute('role', 'status');
+  const results = element('div', null, 'grocery-items');
+  const path = room.id + '/music-library/' + card.musicLibrary;
+  const output = card.musicOutput ?? 'living-room';
+  let generation = 0;
+  let playing = false;
+  let filter;
+  const selectedRoom = () => dialog.open && view.room === room && musicOutput === output;
+  const load = async page => {
+    if (playing) return;
+    const current = ++generation;
+    status.textContent = 'Loading library…';
+    results.replaceChildren();
+    try {
+      const data = await api(path, { operation: 'browse', output, page, ...filter });
+      if (current !== generation || !selectedRoom()) return;
+      status.textContent = data.items.length ? '' : 'No matching media.';
+      for (const item of data.items) {
+        results.append(button(item.name, async event => {
+          if (playing || !selectedRoom()) return;
+          const trigger = event.currentTarget;
+          playing = true;
+          trigger.disabled = true;
+          status.textContent = 'Starting playback…';
+          try {
+            await api(path, { operation: 'play', output, uri: item.uri });
+            if (dialog.open) dialog.close();
+            if (view.room === room) void refresh();
+          } catch (error) {
+            if (dialog.open) status.textContent = error.message;
+          } finally {
+            playing = false;
+            trigger.disabled = false;
+          }
+        }, true));
+      }
+      const pages = element('div', null, 'buttons');
+      if (page > 0) pages.append(button('Previous page', () => load(page - 1), true));
+      if (data.more) pages.append(button('Next page', () => load(page + 1), true));
+      if (pages.childElementCount) results.append(pages);
+    } catch (error) {
+      if (current === generation && selectedRoom()) status.textContent = error.message;
+    }
+  };
+  const searchLibrary = () => {
+    filter = { kind: category.value, query: search.value.trim(), favorites: favorite.checked };
+    void load(0);
+  };
+  form.addEventListener('submit', event => { event.preventDefault(); searchLibrary(); });
+  category.addEventListener('change', searchLibrary);
+  favorite.addEventListener('change', searchLibrary);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.append(element('h2', 'Browse music'), element('p', output === 'whole-house' ? 'Whole house' : 'Living Room'),
+    form, favoriteLabel, status, results, button('Close', () => dialog.close(), true));
+  document.body.append(dialog);
+  dialog.showModal();
+  searchLibrary();
 }
 
 const groceryCard = element('section', null, 'card grocery-card');
