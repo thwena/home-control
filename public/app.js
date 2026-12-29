@@ -48,7 +48,7 @@ function cardLayout(card) {
   const t = card.temperature;
   const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
     [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
-  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, card.musicBrowsePosition, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -180,10 +180,12 @@ function showCards(cards) {
     feedback.setAttribute('role', 'status');
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
-    if (card.musicLibrary !== undefined) {
-      const browse = button('Browse music', () => browseMusic(view.room, card), true);
+    const browse = card.musicLibrary !== undefined
+      ? button('Browse music', () => browseMusic(view.room, card), true) : null;
+    const browsePosition = card.musicBrowsePosition ?? 'first';
+    if (browse) {
       browse.classList.add('music-browse');
-      controls.append(browse);
+      if (browsePosition === 'first') controls.append(browse);
     }
     const picker = element('dialog', null, 'white-dialog');
     picker.setAttribute('aria-label', 'Select camera for ' + card.label);
@@ -277,7 +279,9 @@ function showCards(cards) {
       } else {
         controls.append(triggerButton);
       }
+      if (browse && browsePosition === 'after:' + action.id) controls.append(browse);
     }
+    if (browse && !browse.parentNode) controls.append(browse);
     if (choices.childElementCount) {
       choices.append(button('Cancel', () => picker.close(), true));
       picker.append(element('h2', 'Select camera'), pickerFeedback, choices);
