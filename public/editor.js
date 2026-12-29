@@ -242,7 +242,7 @@ function render() {
     row(groceryList, control('Add music card', () => {
       const ids = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
       const controls = [
-        ['Play', 'media_play'], ['Pause', 'media_pause'], ['Previous', 'media_previous_track'],
+        ['Play / Pause', 'media_play_pause'], ['Previous', 'media_previous_track'],
         ['Next', 'media_next_track'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
       ];
       const actions = controls.map(([label, service]) => {

@@ -264,10 +264,10 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
               if (!unlocked && privateAction(module, card, action)) return {};
               if (['color', 'white'].includes(action.input)) return { white: await module.whiteFor?.(card, action) };
               if (action.input === 'brightness') return { brightness: await module.brightnessFor?.(card, action) };
-              const toggleState = await module.toggleState?.(card, action);
+              const toggleState = await module.toggleState?.(stateCard, action);
               return {
                 toggleState,
-                ...(toggleState && card.entity && (action.target ?? card.entity) === card.entity
+                ...(toggleState && !['playing', 'not-playing'].includes(toggleState) && card.entity && (action.target ?? card.entity) === card.entity
                   ? { showsCardState: true } : {}),
               };
             })),

@@ -102,9 +102,11 @@ function updateToggle(button, action) {
   const state = action.toggleState;
   button.dataset.toggleAction = action.id;
   button.dataset.toggleState = state;
-  button.textContent = state === 'on' ? 'On' : state === 'off' ? 'Off' : action.label;
-  button.setAttribute('aria-label', action.label);
-  if (state === 'unknown') button.removeAttribute('aria-pressed');
+  const playback = state === 'playing' || state === 'not-playing';
+  button.textContent = playback ? (state === 'playing' ? 'Pause' : 'Play')
+    : state === 'on' ? 'On' : state === 'off' ? 'Off' : action.label;
+  button.setAttribute('aria-label', playback ? button.textContent : action.label);
+  if (state === 'unknown' || playback) button.removeAttribute('aria-pressed');
   else button.setAttribute('aria-pressed', String(state === 'on'));
 }
 

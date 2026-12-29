@@ -3,7 +3,7 @@ import { HttpError, upstream } from './http-client.mjs';
 export const haServices = [
   'button.press',
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
-  'media_player.media_play', 'media_player.media_pause', 'media_player.play_media',
+  'media_player.media_play_pause', 'media_player.media_play', 'media_player.media_pause', 'media_player.play_media',
   'media_player.media_previous_track', 'media_player.media_next_track',
   'media_player.volume_up', 'media_player.volume_down',
   'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'scene.turn_on', 'climate.set_temperature',
@@ -11,6 +11,8 @@ export const haServices = [
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
 const musicUri = /^([a-z][a-z0-9_]*):\/\/(playlist|album|artist|track|radio|audiobook|podcast|podcast_episode)\/[a-zA-Z0-9._~%:/+-]+$/;
+const playbackToggle = 'media_player.media_play_pause';
+const playing = state => state === 'playing' || state === 'buffering';
 const sensitive = /^(cover|lock|script)\./;
 
 export function createHomeAssistant(env, demo) {
@@ -73,6 +75,10 @@ export function createHomeAssistant(env, demo) {
       const state = result?.state ?? result;
       if (card.kind === 'music' && action.service.startsWith('media_player.')) {
         const service = action.service.split('.')[1];
+        if (action.service === playbackToggle) {
+          return Boolean(state && !['unknown', 'unavailable'].includes(state)
+            && (!result?.media || result.media.controls.includes(playing(state) ? 'media_pause' : 'media_play')));
+        }
         if (!result?.media?.controls?.includes(service)) return false;
         if (service === 'media_play' && state === 'playing') return false;
         if (service === 'media_pause' && state !== 'playing' && state !== 'buffering') return false;
@@ -89,6 +95,12 @@ export function createHomeAssistant(env, demo) {
       return true;
     },
     async toggleState(card, action) {
+      if (action.service === playbackToggle) {
+        const result = await this.state({ entity: action.target ?? card.entity });
+        const state = result?.state ?? result;
+        return !state || ['unknown', 'unavailable'].includes(state) ? 'unknown'
+          : playing(state) ? 'playing' : 'not-playing';
+      }
       if (!['light.toggle', 'switch.toggle'].includes(action.service)) return undefined;
       const result = await this.state({ entity: action.target ?? card.entity });
       const state = result?.state ?? result;
@@ -141,7 +153,14 @@ export function createHomeAssistant(env, demo) {
         return;
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
-      const [domain, service] = action.service.split('.');
+      const [domain, configuredService] = action.service.split('.');
+      let service = configuredService;
+      if (action.service === playbackToggle) {
+        stateRequests.delete(target);
+        const state = await this.toggleState(card, action);
+        if (state === 'unknown') throw new HttpError(409, 'Playback state is unavailable. Check the player’s state permission.');
+        service = state === 'playing' ? 'media_pause' : 'media_play';
+      }
       if (action.service === 'media_player.play_media') {
         await request('/api/home_control/v1/music-playback/' + target, {
           media_id: action.mediaUri, pre_roll: action.preRoll === true,
