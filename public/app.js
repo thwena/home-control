@@ -101,13 +101,15 @@ function sliderDialog(card, limits, send, brightness = false) {
 function updateToggle(button, action) {
   const state = action.toggleState;
   button.dataset.toggleAction = action.id;
-  button.dataset.toggleState = state;
+  const shuffle = state === 'shuffle-on' || state === 'shuffle-off';
+  button.dataset.toggleState = shuffle ? state.slice(8) : state;
   const playback = state === 'playing' || state === 'not-playing';
-  button.textContent = playback ? (state === 'playing' ? 'Pause' : 'Play')
+  button.textContent = shuffle ? action.label + (state === 'shuffle-on' ? ': On' : ': Off')
+    : playback ? (state === 'playing' ? 'Pause' : 'Play')
     : state === 'on' ? 'On' : state === 'off' ? 'Off' : action.label;
   button.setAttribute('aria-label', playback ? button.textContent : action.label);
   if (state === 'unknown' || playback) button.removeAttribute('aria-pressed');
-  else button.setAttribute('aria-pressed', String(state === 'on'));
+  else button.setAttribute('aria-pressed', String(state === 'on' || state === 'shuffle-on'));
 }
 
 function updateCardState(output, card) {
