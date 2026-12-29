@@ -33,9 +33,13 @@ export function createHomeAssistant(env, demo) {
 
   return {
     validCard: card => !card.display && (!card.entity || entity.test(card.entity))
-      && (card.kind !== 'music' || card.entity?.startsWith('media_player.')),
+      && (card.kind !== 'music' || card.entity?.startsWith('media_player.'))
+      && (card.wholeHouseEntity === undefined || (card.kind === 'music'
+        && typeof card.wholeHouseEntity === 'string' && entity.test(card.wholeHouseEntity)
+        && card.wholeHouseEntity.startsWith('media_player.') && card.wholeHouseEntity !== card.entity)),
     validAction(card, action) {
       const target = action.target ?? card.entity;
+      if (card.wholeHouseEntity && (action.target !== undefined || (typeof action.service !== 'string' || !action.service.startsWith('media_player.')))) return false;
       const favorite = action.service === 'media_player.play_media';
       if (favorite) {
         const scheme = typeof action.mediaUri === 'string' && musicUri.exec(action.mediaUri)?.[1];

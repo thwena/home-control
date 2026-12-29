@@ -182,6 +182,7 @@ function renderCard(room, card, index) {
     card.actions = [];
     delete card.entity;
     delete card.display;
+    delete card.wholeHouseEntity;
     dirty = true;
     render();
   });
@@ -193,6 +194,9 @@ function renderCard(room, card, index) {
       value => { card.display = value; dirty = true; })));
   } else {
     article.append(row(textField('HA state entity ID', card, 'entity')));
+    if (card.kind === 'music') {
+      article.append(row(textField('Whole house group entity ID', card, 'wholeHouseEntity')));
+    }
   }
   article.append(checkbox('Protect the entire card with the room PIN', card, 'private'));
   for (const [index, action] of card.actions.entries()) {

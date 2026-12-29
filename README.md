@@ -234,3 +234,10 @@ Room TV before playback** and grant `script.turn_on` on
 `script.living_room_play_music_with_preroll`. The integration passes only the
 configured media URI and uses the script's default settle time. Use the existing paired Kitchen kiosk at `/room/kitchen`. The card controls
 the Living Room player and TV from the Kitchen dashboard.
+
+For the Kitchen music card, optionally enter the Music Assistant group’s HA
+entity in **Whole house group entity ID**. Grant the group the same state and
+playback permissions you want available to the Kitchen. The output selector
+starts on **Living Room** when you open the room. **Whole house** routes
+favorites and transport controls to the group and skips the Living Room TV
+pre-roll.
