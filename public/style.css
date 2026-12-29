@@ -148,3 +148,15 @@ button[data-toggle-state="off"]:hover { background: #414552; }
 .music-filters button[aria-pressed="true"] { border-color: currentColor; }
 .music-picker .grocery-items > button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; }
 .music-play-label { flex: none; font-size: .85em; }
+
+.grid + .grocery-card { margin-top: 1rem; }
+.music-card .music-output { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.music-card .music-output select { min-height: 44px; max-width: 100%; padding: .45rem .65rem; }
+.music-card > .buttons {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .5rem;
+}
+.music-card > .buttons > button { min-width: 0; overflow-wrap: anywhere; }
+.music-card .music-browse { grid-column: 1 / -1; }

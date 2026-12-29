@@ -148,12 +148,14 @@ function showCards(cards) {
   $('cards').replaceChildren(...cards.map(card => {
     const node = element('article', null, 'card');
     node.dataset.layout = cardLayout(card);
-    node.append(element('p', icons[card.kind] ?? 'Device', 'kind'), element('h2', card.label));
+    if (card.kind === 'music') node.classList.add('music-card');
+    if (card.kind !== 'music') node.append(element('p', icons[card.kind] ?? 'Device', 'kind'));
+    node.append(element('h2', card.label));
     const output = element('p', null, 'state card-state');
     updateCardState(output, card);
     node.append(output);
     if (card.musicOutput) {
-      const label = element('label', 'Playback output ');
+      const label = element('label', 'Playback output', 'music-output');
       const select = element('select');
       for (const [value, name] of [['living-room', 'Living Room'], ['whole-house', 'Whole house']]) {
         const option = element('option', name);
@@ -179,7 +181,9 @@ function showCards(cards) {
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
     if (card.musicLibrary !== undefined) {
-      controls.append(button('Browse music', () => browseMusic(view.room, card), true));
+      const browse = button('Browse music', () => browseMusic(view.room, card), true);
+      browse.classList.add('music-browse');
+      controls.append(browse);
     }
     const picker = element('dialog', null, 'white-dialog');
     picker.setAttribute('aria-label', 'Select camera for ' + card.label);
