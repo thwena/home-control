@@ -283,6 +283,8 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             kind: card.kind ?? 'device',
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.stateError ? { stateError: state.stateError } : {}),
+            ...(moduleId(card) === 'home-assistant' && card.kind === 'music' && !demo
+              ? { musicLibrary: room.cards.indexOf(card) } : {}),
             ...(card.kind === 'music' && state?.media ? { media: state.media } : {}),
             ...(moduleId(card) === 'home-assistant' && card.wholeHouseEntity
               ? { musicOutput: stateCard === card ? 'living-room' : 'whole-house' } : {}),
@@ -309,6 +311,27 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           groceries: Boolean(room.groceryList && groceries),
           cards,
         });
+      }
+
+      if (method === 'POST' && route === 'music-library' && /^[0-9]+$/.test(id ?? '') && !demo) {
+        const card = room.cards[Number(id)];
+        if (card?.kind !== 'music' || moduleId(card) !== 'home-assistant') {
+          throw new HttpError(404, 'Music card not found.');
+        }
+        const data = await readBody(request);
+        if (authenticatedDevice() !== deviceId) throw new HttpError(401, 'Pair this browser first.');
+        if (!rooms.includes(room)) throw new HttpError(409, 'Room configuration changed. Refresh the dashboard.');
+        const module = modules.get('home-assistant');
+        if (requiresCardAccess(module, card) && (!unlocked || sessions.get(token) !== session || session.expires <= Date.now())) {
+          throw new HttpError(403, 'Unlock this room first.');
+        }
+        if (data.operation !== 'browse' && data.operation !== 'play') throw new HttpError(400, 'Unknown music operation.');
+        const target = data.output === 'whole-house' ? card.wholeHouseEntity : card.entity;
+        if (!target || !['living-room', 'whole-house'].includes(data.output)) throw new HttpError(400, 'Choose a configured playback output.');
+        if (data.operation === 'play' && (typeof data.uri !== 'string' || data.uri.length > 180)) {
+          throw new HttpError(400, 'Choose an item from the music library.');
+        }
+        return json(200, await module.library(target, data));
       }
 
       if (method === 'POST' && route === 'actions' && id) {
