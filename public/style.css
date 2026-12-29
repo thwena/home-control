@@ -139,3 +139,12 @@ button[data-toggle-state="off"]:hover { background: #414552; }
 .grocery-items button { min-height: 48px; text-align: start; }
 .grocery-card summary { min-height: 44px; display: list-item; cursor: pointer; padding-block: .65rem; }
 .grocery-card p:empty { display: none; }
+
+.music-picker { width: min(100% - 2rem, 34rem); max-height: 85dvh; overflow: auto; }
+.music-picker-heading, .music-filters { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.music-picker-heading { justify-content: space-between; }
+.music-picker-heading h2 { margin: 0; }
+.music-filters input { flex: 1 0 100%; min-width: 0; }
+.music-filters button[aria-pressed="true"] { border-color: currentColor; }
+.music-picker .grocery-items > button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; }
+.music-play-label { flex: none; font-size: .85em; }

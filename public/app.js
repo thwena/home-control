@@ -289,9 +289,9 @@ function showCards(cards) {
 }
 
 function browseMusic(room, card) {
-  const dialog = element('dialog', null, 'white-dialog');
+  const dialog = element('dialog', null, 'white-dialog music-picker');
   dialog.setAttribute('aria-label', 'Browse music');
-  const form = element('form', null, 'buttons');
+  const form = element('form', null, 'music-filters');
   const category = element('select');
   category.setAttribute('aria-label', 'Music category');
   for (const [value, label] of [['playlist', 'Playlists'], ['album', 'Albums'], ['artist', 'Artists'],
@@ -305,12 +305,14 @@ function browseMusic(room, card) {
   search.placeholder = 'Search library';
   search.setAttribute('aria-label', 'Search library');
   search.maxLength = 60;
-  const favorite = element('input');
-  favorite.type = 'checkbox';
-  const favoriteLabel = element('label');
-  favoriteLabel.append(favorite, ' Favorites only');
-  const submit = element('button', 'Search');
-  form.append(category, search, submit);
+  let favorites = false;
+  const favorite = button('Favorites only', () => {
+    favorites = !favorites;
+    favorite.setAttribute('aria-pressed', String(favorites));
+    searchLibrary();
+  }, true);
+  favorite.setAttribute('aria-pressed', 'false');
+  form.append(search, category, favorite);
   const status = element('p');
   status.setAttribute('role', 'status');
   const results = element('div', null, 'grocery-items');
@@ -319,6 +321,7 @@ function browseMusic(room, card) {
   let generation = 0;
   let playing = false;
   let filter;
+  let searchTimer;
   const selectedRoom = () => dialog.open && view.room === room && musicOutput === output;
   const load = async page => {
     if (playing) return;
@@ -330,7 +333,7 @@ function browseMusic(room, card) {
       if (current !== generation || !selectedRoom()) return;
       status.textContent = data.items.length ? '' : 'No matching media.';
       for (const item of data.items) {
-        results.append(button(item.name, async event => {
+        const play = button(item.name, async event => {
           if (playing || !selectedRoom()) return;
           const trigger = event.currentTarget;
           playing = true;
@@ -346,7 +349,10 @@ function browseMusic(room, card) {
             playing = false;
             trigger.disabled = false;
           }
-        }, true));
+        }, true);
+        play.setAttribute('aria-label', 'Play ' + item.name);
+        play.append(element('span', 'Play', 'music-play-label'));
+        results.append(play);
       }
       const pages = element('div', null, 'buttons');
       if (page > 0) pages.append(button('Previous page', () => load(page - 1), true));
@@ -357,15 +363,25 @@ function browseMusic(room, card) {
     }
   };
   const searchLibrary = () => {
-    filter = { kind: category.value, query: search.value.trim(), favorites: favorite.checked };
+    clearTimeout(searchTimer);
+    filter = { kind: category.value, query: search.value.trim(), favorites };
     void load(0);
   };
   form.addEventListener('submit', event => { event.preventDefault(); searchLibrary(); });
   category.addEventListener('change', searchLibrary);
-  favorite.addEventListener('change', searchLibrary);
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  dialog.append(element('h2', 'Browse music'), element('p', output === 'whole-house' ? 'Whole house' : 'Living Room'),
-    form, favoriteLabel, status, results, button('Close', () => dialog.close(), true));
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(searchLibrary, 300);
+  });
+  dialog.addEventListener('close', () => {
+    clearTimeout(searchTimer);
+    dialog.remove();
+  }, { once: true });
+  const heading = element('div', null, 'music-picker-heading');
+  heading.append(element('h2', 'Play on ' + (output === 'whole-house' ? 'Whole house' : 'Living Room')),
+    button('Close', () => dialog.close(), true));
+  category.autofocus = true;
+  dialog.append(heading, form, status, results);
   document.body.append(dialog);
   dialog.showModal();
   searchLibrary();
