@@ -223,7 +223,7 @@ if another player has the same name. Set that entity in the HA playback
 automation and pre-roll script before enabling the controls.
 
 Grant state reads and the playback actions you need for that exact entity in
-Home Control Permissions. In **Edit rooms**, select the Living Room, choose
+Home Control Permissions. In **Edit rooms**, select **Kitchen**, choose
 **Add music card**, and set its HA entity. Remove any step buttons you do not
 want exposed. Unsupported controls are hidden using the player's feature flags.
 
@@ -232,5 +232,5 @@ To add a favorite, add a button to the music card with action
 `library://playlist/42`. For the Living Room TV, optionally enable **Wake Living
 Room TV before playback** and grant `script.turn_on` on
 `script.living_room_play_music_with_preroll`. The integration passes only the
-configured media URI and uses the script's default settle time. Pair the kiosk
-to the saved Living Room room URL.
+configured media URI and uses the script's default settle time. Use the existing paired Kitchen kiosk at `/room/kitchen`. The card controls
+the Living Room player and TV from the Kitchen dashboard.
