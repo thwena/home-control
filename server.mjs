@@ -278,6 +278,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             kind: card.kind ?? 'device',
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.stateError ? { stateError: state.stateError } : {}),
+            ...(card.kind === 'music' && state?.media ? { media: state.media } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.flatMap((action, i) =>
               (stillUnlocked || !privateAction(module, card, action))

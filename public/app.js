@@ -108,7 +108,8 @@ function updateToggle(button, action) {
 }
 
 function updateCardState(output, card) {
-  const label = stateLabel(card);
+  const track = card.kind === 'music' && [card.media?.media_title, card.media?.media_artist].filter(Boolean).join(' — ');
+  const label = [stateLabel(card), track].filter(Boolean).join(' · ');
   output.textContent = label ?? '';
   output.hidden = !label;
 }

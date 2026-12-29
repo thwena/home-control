@@ -3,12 +3,14 @@ import { HttpError, upstream } from './http-client.mjs';
 export const haServices = [
   'button.press',
   'light.turn_on', 'light.turn_off', 'light.toggle', 'switch.turn_on', 'switch.turn_off', 'switch.toggle',
-  'media_player.media_play', 'media_player.media_pause',
+  'media_player.media_play', 'media_player.media_pause', 'media_player.play_media',
+  'media_player.media_previous_track', 'media_player.media_next_track',
   'media_player.volume_up', 'media_player.volume_down',
   'cover.open_cover', 'cover.close_cover', 'lock.lock', 'lock.unlock', 'script.turn_on', 'scene.turn_on', 'climate.set_temperature',
 ];
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
+const musicUri = /^([a-z][a-z0-9_]*):\/\/(playlist|album|artist|track|radio|audiobook|podcast|podcast_episode)\/[a-zA-Z0-9._~%:/+-]+$/;
 const sensitive = /^(cover|lock|script)\./;
 
 export function createHomeAssistant(env, demo) {
@@ -30,9 +32,17 @@ export function createHomeAssistant(env, demo) {
   const stateRequests = new Map();
 
   return {
-    validCard: card => !card.display && (!card.entity || entity.test(card.entity)),
+    validCard: card => !card.display && (!card.entity || entity.test(card.entity))
+      && (card.kind !== 'music' || card.entity?.startsWith('media_player.')),
     validAction(card, action) {
       const target = action.target ?? card.entity;
+      const favorite = action.service === 'media_player.play_media';
+      if (favorite) {
+        const scheme = typeof action.mediaUri === 'string' && musicUri.exec(action.mediaUri)?.[1];
+        if (!scheme || ['file', 'http', 'https', 'ftp', 'smb', 'rtsp'].includes(scheme) || action.mediaUri.length > 180
+          || card.kind !== 'music' || target !== card.entity
+          || (action.preRoll !== undefined && typeof action.preRoll !== 'boolean')) return false;
+      } else if ('mediaUri' in action || 'preRoll' in action) return false;
       return !('command' in action) && !('layout' in action) && haServices.includes(action.service)
         && typeof target === 'string' && entity.test(target)
         && (action.service === 'climate.set_temperature' ? action.input === 'temperature'
@@ -48,7 +58,7 @@ export function createHomeAssistant(env, demo) {
       const cached = stateRequests.get(id);
       if (cached && Date.now() < cached.expires) return cached.result;
       const result = request('/api/home_control/v1/state/' + id)
-        .then(data => data.temperature || data.white || data.brightness ? data : data.state ?? 'unknown')
+        .then(data => data.temperature || data.white || data.brightness || data.media ? data : data.state ?? 'unknown')
         .catch(error => ({ state: 'unavailable', stateError: error.status === 403
           ? 'State read permission is missing in Home Control Permissions.' : error.message }));
       stateRequests.set(id, { expires: Date.now() + 2000, result });
@@ -57,6 +67,13 @@ export function createHomeAssistant(env, demo) {
     actionAvailable(card, action, result) {
       if (!card.entity || (action.target ?? card.entity) !== card.entity) return true;
       const state = result?.state ?? result;
+      if (card.kind === 'music' && action.service.startsWith('media_player.')) {
+        const service = action.service.split('.')[1];
+        if (!result?.media?.controls?.includes(service)) return false;
+        if (service === 'media_play' && state === 'playing') return false;
+        if (service === 'media_pause' && state !== 'playing' && state !== 'buffering') return false;
+        return state !== 'unavailable' && state !== 'unknown';
+      }
       if (card.kind === 'lock') {
         if (action.service === 'lock.lock') return state === 'unlocked';
         if (action.service === 'lock.unlock') return state === 'locked';
@@ -121,7 +138,11 @@ export function createHomeAssistant(env, demo) {
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
       const [domain, service] = action.service.split('.');
-      if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
+      if (action.service === 'media_player.play_media') {
+        await request('/api/home_control/v1/music-playback/' + target, {
+          media_id: action.mediaUri, pre_roll: action.preRoll === true,
+        });
+      } else if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
       else if (action.input === 'temperature') {
         await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
       } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});

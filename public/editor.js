@@ -141,6 +141,7 @@ function renderAction(card, action, index, display) {
       choose('HA action', [...choices].map(service => [service, service]), action.service,
         value => {
           action.service = value;
+          if (value !== 'media_player.play_media') { delete action.mediaUri; delete action.preRoll; }
           if (value === 'climate.set_temperature') action.input = 'temperature';
           else if (value !== 'light.turn_on') delete action.input;
           dirty = true;
@@ -148,6 +149,10 @@ function renderAction(card, action, index, display) {
         }),
       textField(card.entity ? 'Target override' : 'Target entity ID', action, 'target'),
     ));
+  }
+  if (!display && action.service === 'media_player.play_media') {
+    article.append(row(textField('Music Assistant media URI', action, 'mediaUri', true),
+      checkbox('Wake Living Room TV before playback', action, 'preRoll')));
   }
   if (!display && action.service === 'light.turn_on') {
     article.append(row(choose('Light control', [['', 'Button only'], ['color', 'Color picker with Apply button'], ['white', 'White Kelvin slider'], ['brightness', 'Brightness slider']],
@@ -230,7 +235,21 @@ function render() {
     }), removeRoom),
     row(textField('Room name', room, 'name', true), textField('Room URL ID', room, 'id', true),
       checkbox('Show recipes', room, 'recipes')),
-    row(groceryList),
+    row(groceryList, control('Add music card', () => {
+      const ids = new Set(room.cards.flatMap(card => card.actions.map(action => action.id)));
+      const controls = [
+        ['Play', 'media_play'], ['Pause', 'media_pause'], ['Previous', 'media_previous_track'],
+        ['Next', 'media_next_track'], ['Volume down', 'volume_down'], ['Volume up', 'volume_up'],
+      ];
+      const actions = controls.map(([label, service]) => {
+        const id = uniqueId(ids, service.replaceAll('_', '-'));
+        ids.add(id);
+        return { id, label, service: 'media_player.' + service };
+      });
+      room.cards.push({ label: 'Music', kind: 'music', actions });
+      dirty = true;
+      render();
+    })),
     ...(catalog.groceryError ? [node('p', catalog.groceryError)] : []),
   );
   $('room-cards').replaceChildren(...room.cards.map((card, index) => renderCard(room, card, index)));
