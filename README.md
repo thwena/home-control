@@ -251,3 +251,8 @@ the selected output's Music Assistant library. Filter by category, search
 saved items, or show favorites only. Selecting an item starts it on that
 output. Browsing uses the Music Assistant library exposed to Home Assistant.
 The Living Room TV layout follows the existing HA playback automation.
+
+On a Music card with Living Room and Whole house configured, starting
+playback on either output stops active or paused playback on the other first.
+Grant state reads and `media_player.media_stop` for both outputs in Home
+Control Permissions. Choosing an output without playing leaves both queues alone.

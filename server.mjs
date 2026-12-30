@@ -331,7 +331,8 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         if (data.operation === 'play' && (typeof data.uri !== 'string' || data.uri.length > 180)) {
           throw new HttpError(400, 'Choose an item from the music library.');
         }
-        return json(200, await module.library(target, data));
+        const other = data.output === 'whole-house' ? card.entity : card.wholeHouseEntity;
+        return json(200, await module.library(target, data, other));
       }
 
       if (method === 'POST' && route === 'actions' && id) {
@@ -353,9 +354,9 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           if (moduleId(card) !== 'home-assistant' || !card.wholeHouseEntity) {
             throw new HttpError(400, 'Whole house playback is unavailable on this card.');
           }
-          await module.execute({ ...card, entity: card.wholeHouseEntity }, { ...action, preRoll: false }, data);
+          await module.execute({ ...card, entity: card.wholeHouseEntity }, { ...action, preRoll: false }, data, card.entity);
         } else {
-          await module.execute(card, action, data);
+          await module.execute(card, action, data, card.kind === 'music' ? card.wholeHouseEntity : undefined);
         }
         return json(200, { accepted: true });
       }
