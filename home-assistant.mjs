@@ -11,6 +11,10 @@ export const haServices = [
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const hexColor = /^#[a-f0-9]{6}$/i;
 const musicUri = /^([a-z][a-z0-9_]*):\/\/(playlist|album|artist|track|radio|audiobook|podcast|podcast_episode)\/[a-zA-Z0-9._~%:/+-]+$/;
+const validMusicUri = value => {
+  const scheme = typeof value === 'string' && musicUri.exec(value)?.[1];
+  return Boolean(scheme && value.length <= 180 && !['file', 'http', 'https', 'ftp', 'smb', 'rtsp'].includes(scheme));
+};
 const playbackToggle = 'media_player.media_play_pause';
 const playing = state => state === 'playing' || state === 'buffering';
 const sensitive = /^(cover|lock|script)\./;
@@ -33,6 +37,31 @@ export function createHomeAssistant(env, demo) {
   ]);
   const stateRequests = new Map();
 
+  const movingPlayback = new Set();
+  async function playHere(target, other, readState, play) {
+    if (!other || other === target) return play();
+    const pair = [target, other].sort().join(':');
+    if (movingPlayback.has(pair)) throw new HttpError(409, 'Playback is already switching outputs. Try again.');
+    movingPlayback.add(pair);
+    try {
+      stateRequests.delete(other);
+      const result = await readState({ entity: other });
+      const state = result?.state ?? result;
+      if (playing(state) || state === 'paused') {
+        try {
+          await request('/api/home_control/v1/action/media_player/media_stop/' + other, {});
+        } catch (error) {
+          if (error.status === 403) throw new HttpError(403, 'Allow media_player.media_stop on the other output to move playback.');
+          throw error;
+        }
+        stateRequests.delete(other);
+      }
+      return await play();
+    } finally {
+      movingPlayback.delete(pair);
+    }
+  }
+
   return {
     validCard: card => !card.display && (!card.entity || entity.test(card.entity))
       && (card.kind !== 'music' || card.entity?.startsWith('media_player.'))
@@ -44,8 +73,7 @@ export function createHomeAssistant(env, demo) {
       if (card.wholeHouseEntity && (action.target !== undefined || (typeof action.service !== 'string' || !action.service.startsWith('media_player.')))) return false;
       const favorite = action.service === 'media_player.play_media';
       if (favorite) {
-        const scheme = typeof action.mediaUri === 'string' && musicUri.exec(action.mediaUri)?.[1];
-        if (!scheme || ['file', 'http', 'https', 'ftp', 'smb', 'rtsp'].includes(scheme) || action.mediaUri.length > 180
+        if (!validMusicUri(action.mediaUri)
           || card.kind !== 'music' || target !== card.entity
           || (action.preRoll !== undefined && typeof action.preRoll !== 'boolean')) return false;
       } else if ('mediaUri' in action || 'preRoll' in action) return false;
@@ -119,10 +147,12 @@ export function createHomeAssistant(env, demo) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.brightness;
     },
-    async library(target, data) {
+    async library(target, data, other) {
       if (!request) throw new HttpError(503, 'Music Assistant library is unavailable.');
       if (data.operation === 'play') {
-        await request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true });
+        if (!validMusicUri(data.uri)) throw new HttpError(400, 'Choose an item from the music library.');
+        await playHere(target, other, this.state, () =>
+          request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true }));
         stateRequests.delete(target);
         return { accepted: true };
       }
@@ -130,7 +160,7 @@ export function createHomeAssistant(env, demo) {
         kind: data.kind, query: data.query, page: data.page, favorites: data.favorites,
       });
     },
-    async execute(card, action, data) {
+    async execute(card, action, data, other) {
       const target = action.target ?? card.entity;
       let lightColor;
       if (action.input === 'brightness') {
@@ -183,9 +213,12 @@ export function createHomeAssistant(env, demo) {
         if (state === 'unknown') throw new HttpError(409, 'Shuffle state is unavailable for this player.');
         await request('/api/home_control/v1/music-shuffle/' + target, { shuffle: state === 'shuffle-off' });
       } else if (action.service === 'media_player.play_media') {
-        await request('/api/home_control/v1/music-playback/' + target, {
+        await playHere(target, other, this.state, () => request('/api/home_control/v1/music-playback/' + target, {
           media_id: action.mediaUri, pre_roll: action.preRoll === true,
-        });
+        }));
+      } else if (domain === 'media_player' && service === 'media_play') {
+        await playHere(target, other, this.state, () =>
+          request('/api/home_control/v1/action/media_player/media_play/' + target, {}));
       } else if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
       else if (action.input === 'temperature') {
         await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
