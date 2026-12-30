@@ -284,7 +284,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             state: typeof state === 'object' && state !== null ? state.state ?? 'unknown' : state,
             ...(state?.stateError ? { stateError: state.stateError } : {}),
             ...(moduleId(card) === 'home-assistant' && card.kind === 'music' && !demo
-              ? { musicLibrary: room.cards.indexOf(card) } : {}),
+              ? { musicLibrary: room.cards.indexOf(card), musicBrowsePosition: card.musicBrowsePosition } : {}),
             ...(card.kind === 'music' && state?.media ? { media: state.media } : {}),
             ...(moduleId(card) === 'home-assistant' && card.wholeHouseEntity
               ? { musicOutput: stateCard === card ? 'living-room' : 'whole-house' } : {}),

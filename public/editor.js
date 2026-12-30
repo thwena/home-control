@@ -195,7 +195,18 @@ function renderCard(room, card, index) {
   } else {
     article.append(row(textField('HA state entity ID', card, 'entity')));
     if (card.kind === 'music') {
-      article.append(row(textField('Whole house group entity ID', card, 'wholeHouseEntity')));
+      const positions = [
+        ['first', 'Before all buttons'],
+        ...card.actions.map(action => ['after:' + action.id, 'After ' + (action.label || action.id)]),
+        ['last', 'After all buttons'],
+      ];
+      const position = card.musicBrowsePosition ?? 'first';
+      article.append(row(textField('Whole house group entity ID', card, 'wholeHouseEntity'),
+        choose('Browse button position', positions,
+          positions.some(([value]) => value === position) ? position : 'last', value => {
+            card.musicBrowsePosition = value;
+            dirty = true;
+          })));
     }
   }
   article.append(checkbox('Protect the entire card with the room PIN', card, 'private'));

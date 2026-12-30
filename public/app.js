@@ -48,7 +48,7 @@ function cardLayout(card) {
   const t = card.temperature;
   const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
     [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
-  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, card.musicBrowsePosition, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -150,12 +150,14 @@ function showCards(cards) {
   $('cards').replaceChildren(...cards.map(card => {
     const node = element('article', null, 'card');
     node.dataset.layout = cardLayout(card);
-    node.append(element('p', icons[card.kind] ?? 'Device', 'kind'), element('h2', card.label));
+    if (card.kind === 'music') node.classList.add('music-card');
+    if (card.kind !== 'music') node.append(element('p', icons[card.kind] ?? 'Device', 'kind'));
+    node.append(element('h2', card.label));
     const output = element('p', null, 'state card-state');
     updateCardState(output, card);
     node.append(output);
     if (card.musicOutput) {
-      const label = element('label', 'Playback output ');
+      const label = element('label', 'Playback output', 'music-output');
       const select = element('select');
       for (const [value, name] of [['living-room', 'Living Room'], ['whole-house', 'Whole house']]) {
         const option = element('option', name);
@@ -180,8 +182,12 @@ function showCards(cards) {
     feedback.setAttribute('role', 'status');
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
-    if (card.musicLibrary !== undefined) {
-      controls.append(button('Browse music', () => browseMusic(view.room, card), true));
+    const browse = card.musicLibrary !== undefined
+      ? button('Browse music', () => browseMusic(view.room, card), true) : null;
+    const browsePosition = card.musicBrowsePosition ?? 'first';
+    if (browse) {
+      browse.classList.add('music-browse');
+      if (browsePosition === 'first') controls.append(browse);
     }
     const picker = element('dialog', null, 'white-dialog');
     picker.setAttribute('aria-label', 'Select camera for ' + card.label);
@@ -275,7 +281,9 @@ function showCards(cards) {
       } else {
         controls.append(triggerButton);
       }
+      if (browse && browsePosition === 'after:' + action.id) controls.append(browse);
     }
+    if (browse && !browse.parentNode) controls.append(browse);
     if (choices.childElementCount) {
       choices.append(button('Cancel', () => picker.close(), true));
       picker.append(element('h2', 'Select camera'), pickerFeedback, choices);
