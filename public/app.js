@@ -19,9 +19,10 @@ function button(label, callback, secondary = false) {
   return node;
 }
 
-async function api(path, body) {
-  const response = await fetch(roomPath + '/api/' + path, body && {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+async function api(path, body, signal) {
+  const response = await fetch(roomPath + '/api/' + path, {
+    signal,
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const data = await response.json();
   if (response.status === 401 && data.error === 'Pair this browser first.') showPairing();
@@ -505,12 +506,15 @@ groceryForm.addEventListener('submit', async event => {
       && groceryInput.value === item) groceryInput.value = '';
 });
 
-async function refresh() {
+let refreshingRoom = false;
+async function refresh({ background = false } = {}) {
   const room = view.room;
-  if (!room) return;
+  if (!room || (background && refreshingRoom)) return;
   const generation = ++view.generation;
+  refreshingRoom = true;
   try {
-    const data = await api(room.id + (musicOutput === 'whole-house' ? '?music=whole-house' : ''));
+    const data = await api(room.id + (musicOutput === 'whole-house' ? '?music=whole-house' : ''),
+      undefined, AbortSignal.timeout(7000));
     if (generation !== view.generation) return;
     view.unlocked = data.unlocked;
     view.expires = data.expires;
@@ -528,6 +532,8 @@ async function refresh() {
     if (loadRecipes) void recipes();
   } catch (error) {
     if (generation === view.generation) notice(error.message);
+  } finally {
+    if (generation === view.generation || !view.room) refreshingRoom = false;
   }
 }
 
@@ -692,8 +698,8 @@ try {
       $('access').hidden = true;
       showCards([]);
     }
-    if (!view.busy && !document.hidden) void refresh();
-  }, 3000);
+    if (!view.busy && !document.hidden) void refresh({ background: true });
+  }, 2000);
   document.addEventListener('visibilitychange', () => {
     if (!view.busy && !document.hidden) void refresh();
   });
