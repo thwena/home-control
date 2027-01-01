@@ -279,6 +279,10 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         const cards = visible.flatMap(({ card, module, stateCard }, index) => {
           if (!stillUnlocked && requiresCardAccess(module, card)) return [];
           const { state, actionDetails } = details[index];
+          const handoff = !demo && card.kind === 'music' && card.wholeHouseEntity && moduleId(card) === 'home-assistant'
+            ? card.actions.find(action => ['media_player.media_play', 'media_player.media_play_pause'].includes(action.service)
+                && !action.confirm && !module.sensitive(action) && (stillUnlocked || !privateAction(module, card, action)))
+            : undefined;
           return [{
             label: card.label,
             kind: card.kind ?? 'device',
@@ -291,6 +295,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             } : {}),
             ...(moduleId(card) === 'home-assistant' && card.wholeHouseEntity
               ? { musicOutput: stateCard === card ? 'living-room' : 'whole-house' } : {}),
+            ...(handoff ? { musicHandoff: handoff.id } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.flatMap((action, i) =>
               (stillUnlocked || !privateAction(module, card, action))
@@ -352,6 +357,18 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
         }
         if ((action.confirm || module.sensitive(action)) && data.confirmed !== true) {
           throw new HttpError(409, 'Confirm this action first.');
+        }
+        if (Object.hasOwn(data, 'handoffFrom')) {
+          if (demo || moduleId(card) !== 'home-assistant' || card.kind !== 'music' || !card.wholeHouseEntity
+              || !['media_player.media_play', 'media_player.media_play_pause'].includes(action.service)
+              || !['living-room', 'whole-house'].includes(data.handoffFrom)
+              || !['living-room', 'whole-house'].includes(data.musicOutput)
+              || data.handoffFrom === data.musicOutput) {
+            throw new HttpError(400, 'Choose two different configured playback outputs.');
+          }
+          const source = data.handoffFrom === 'whole-house' ? card.wholeHouseEntity : card.entity;
+          const target = data.musicOutput === 'whole-house' ? card.wholeHouseEntity : card.entity;
+          return json(200, await module.handoff(source, target, data.musicOutput === 'whole-house'));
         }
         if (data.musicOutput === 'whole-house') {
           if (moduleId(card) !== 'home-assistant' || !card.wholeHouseEntity) {

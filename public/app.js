@@ -64,7 +64,7 @@ function cardLayout(card) {
   const t = card.temperature;
   const actions = card.actions.map(({ white, brightness, toggleState, ...action }) =>
     [action, white?.min, white?.max, Boolean(brightness), Boolean(toggleState)]);
-  return JSON.stringify([card.label, card.musicOutput, card.musicLibrary, card.musicBrowsePosition, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
+  return JSON.stringify([card.label, card.musicOutput, card.musicHandoff, card.musicLibrary, card.musicBrowsePosition, actions, t?.min, t?.max, t?.unit, t?.low !== undefined]);
 }
 
 function temperatureField(card, key, label) {
@@ -181,14 +181,44 @@ function showCards(cards) {
         select.append(option);
       }
       select.value = card.musicOutput;
-      select.addEventListener('change', () => {
-        if (view.busy) {
+      select.addEventListener('change', async () => {
+        if (view.busy || !view.room) {
           select.value = card.musicOutput;
           return;
         }
-        musicOutput = select.value;
-        showCards([]);
-        void refresh();
+        const requested = select.value;
+        if (requested === card.musicOutput) return;
+        if (!card.musicHandoff) {
+          musicOutput = requested;
+          showCards([]);
+          void refresh();
+          return;
+        }
+        const room = view.room;
+        view.busy = true;
+        ++view.generation; // Ignore any old-output poll already in flight.
+        select.disabled = true;
+        setFeedback(feedback, 'Switching output…');
+        try {
+          await api(room.id + '/actions/' + card.musicHandoff, {
+            handoffFrom: card.musicOutput, musicOutput: requested,
+          });
+          if (view.room === room) {
+            musicOutput = requested;
+            if (noticeSource === 'handoff') notice('');
+            showCards([]);
+          }
+        } catch (error) {
+          if (view.room === room) {
+            select.value = card.musicOutput;
+            setFeedback(feedback, '');
+            notice(error.message, 'handoff');
+          }
+        } finally {
+          view.busy = false;
+          select.disabled = false;
+          if (view.room === room) await refresh();
+        }
       });
       label.append(select);
       node.append(label);
