@@ -27,18 +27,38 @@ export function upstream(base, token, label, options = {}) {
           'Content-Type': 'application/json',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(options.timeoutMs?.(path, method) ?? 4000),
         redirect: 'error',
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        // Never surface arbitrary upstream response text or credentials.
+        let code;
+        if (options.readErrorCode && response.headers.get('content-type')?.includes('application/json')) {
+          try { code = (await response.json())?.error; } catch { /* unreadable error response */ }
+        } else {
+          await response.body?.cancel();
+        }
         const message = options.errors?.[response.status];
-        if (message) throw new HttpError(response.status, message);
+        if (options.logPath) console.warn(label + ' request failed:', method, path, 'HTTP', response.status);
+        if (message) throw new HttpError(response.status,
+          typeof message === 'function' ? message(path, method, code) : message);
+        if (options.logPath) throw new HttpError(502, label + ' returned HTTP ' + response.status + '.');
         throw Error(String(response.status));
       }
       return await response.json();
     } catch (error) {
       if (error instanceof HttpError) throw error;
+      if (options.logPath) {
+        console.warn(label + ' request failed:', method, path, error.name);
+        if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+          throw new HttpError(504, method === 'GET'
+            ? 'Home Assistant did not respond in time.'
+            : 'Home Assistant did not confirm the command in time. Check the device state before retrying.');
+        }
+        throw new HttpError(502, method === 'GET'
+          ? 'Could not read Home Assistant. Check the connection.'
+          : 'Could not confirm the Home Assistant command. Check the connection and device state before retrying.');
+      }
       console.warn(label + ' request failed:', error.message);
       throw new HttpError(502, label + ' is unavailable.');
     }
