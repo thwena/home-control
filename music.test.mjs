@@ -12,13 +12,26 @@ const base = '/api/home_control/v1/';
 const statePath = id => base + 'state/' + id;
 const actionPath = (service, id) => base + 'action/media_player/' + service + '/' + id;
 const playbackPath = id => base + 'music-playback/' + id;
+const exclusivePath = id => base + 'music-exclusive/' + id;
 const card = { kind: 'music', entity: group, wholeHouseEntity: group };
 const play = { service: 'media_player.media_play' };
 
 async function fixture(t, scenario = {}) {
   const states = { [office]: 'playing', [group]: 'idle', ...scenario.states };
   const calls = [];
+  const exclusiveBodies = [];
   const server = createServer(async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith(base + 'music-exclusive/')) {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      exclusiveBodies.push(JSON.parse(body));
+      if (scenario.exclusiveMissing) { res.statusCode = 404; return res.end('{}'); }
+      if (scenario.exclusiveFailure) { res.statusCode = 502; return res.end('{"error":"exclusive_stop_failed"}'); }
+      if (!scenario.exclusive) return res.end('{"exclusive":false}');
+      calls.push(req.url);
+      return res.end('{"accepted":true}');
+    }
     calls.push(req.url);
     res.setHeader('Content-Type', 'application/json');
     if (req.url.startsWith(base + 'state/')) {
@@ -58,7 +71,7 @@ async function fixture(t, scenario = {}) {
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const url = 'http://127.0.0.1:' + server.address().port;
-  return { ha: createHomeAssistant({ HA_URL: url, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'dummy' }, false), calls, states, url };
+  return { ha: createHomeAssistant({ HA_URL: url, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'dummy' }, false), calls, states, url, exclusiveBodies };
 }
 
 test('active alternate is paused and its state confirmed before group playback', async t => {
@@ -139,4 +152,31 @@ test('request timeout reports an unconfirmed command rather than a permission er
     assert.match(error.message, /did not confirm the command/);
     return true;
   });
+});
+
+test('exclusive resume uses the broker and does not run legacy pair handoff', async t => {
+  const { ha, calls, exclusiveBodies } = await fixture(t, { exclusive: true });
+  await ha.execute(card, play, {}, office);
+  assert.deepEqual(calls, [exclusivePath(group)]);
+  assert.deepEqual(exclusiveBodies, [{ operation: 'resume' }]);
+});
+
+test('exclusive library and favorite use the same broker operation', async t => {
+  const { ha, calls, exclusiveBodies } = await fixture(t, { exclusive: true });
+  await ha.library(group, { operation: 'play', uri: 'library://track/42' }, office, true);
+  await ha.execute(card, { service: 'media_player.play_media', mediaUri: 'library://track/43' }, {}, office);
+  assert.deepEqual(calls, [exclusivePath(group), exclusivePath(group)]);
+  assert.deepEqual(exclusiveBodies, [
+    { operation: 'play', media_id: 'library://track/42', library: true },
+    { operation: 'play', media_id: 'library://track/43', pre_roll: false },
+  ]);
+});
+
+test('older broker route can fall back; an exclusive Stop failure never falls back', async t => {
+  const old = await fixture(t, { exclusiveMissing: true, states: { [office]: 'idle' } });
+  await old.ha.execute(card, play, {}, office);
+  assert.deepEqual(old.calls, [statePath(office), actionPath('media_play', group)]);
+  const failed = await fixture(t, { exclusiveFailure: true });
+  await assert.rejects(failed.ha.execute(card, play, {}, office), /Could not stop other Music Assistant playback/);
+  assert.deepEqual(failed.calls, []);
 });
