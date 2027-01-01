@@ -286,13 +286,15 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
             ...(state?.stateError ? { stateError: state.stateError } : {}),
             ...(moduleId(card) === 'home-assistant' && card.kind === 'music' && !demo
               ? { musicLibrary: room.cards.indexOf(card), musicBrowsePosition: card.musicBrowsePosition } : {}),
-            ...(card.kind === 'music' && state?.media ? { media: state.media } : {}),
+            ...(card.kind === 'music' && state?.media ? {
+              media: Object.fromEntries(Object.entries(state.media).filter(([key]) => key !== 'group_members')),
+            } : {}),
             ...(moduleId(card) === 'home-assistant' && card.wholeHouseEntity
               ? { musicOutput: stateCard === card ? 'living-room' : 'whole-house' } : {}),
             ...(state?.temperature ? { temperature: state.temperature } : {}),
             actions: card.actions.flatMap((action, i) =>
               (stillUnlocked || !privateAction(module, card, action))
-              && module.actionAvailable?.(card, action, state) !== false ? [{
+              && module.actionAvailable?.(stateCard, action, state) !== false ? [{
                 id: action.id, label: action.label,
                 confirm: Boolean(action.confirm || module.sensitive(action)),
                 ...(moduleId(card) === 'home-assistant' && action.input ? { input: action.input } : {}),
@@ -333,7 +335,7 @@ export function createApp(config, env = process.env, devices, { roomsFile } = {}
           throw new HttpError(400, 'Choose an item from the music library.');
         }
         const other = data.output === 'whole-house' ? card.entity : card.wholeHouseEntity;
-        return json(200, await module.library(target, data, other));
+        return json(200, await module.library(target, data, other, data.output === 'whole-house'));
       }
 
       if (method === 'POST' && route === 'actions' && id) {

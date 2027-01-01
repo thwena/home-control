@@ -253,6 +253,13 @@ output. Browsing uses the Music Assistant library exposed to Home Assistant.
 The Living Room TV layout follows the existing HA playback automation.
 
 On a Music card with Living Room and Whole house configured, starting
-playback on either output stops active or paused playback on the other first.
-Grant state reads and `media_player.media_stop` for both outputs in Home
-Control Permissions. Choosing an output without playing leaves both queues alone.
+playback on either output pauses active playback on the other first (or uses Stop
+if Pause is unsupported or not granted). Already-paused or idle outputs are left
+alone. Home Control checks the other output's state before starting playback and
+does not stop already-playing members of the selected active group when HA reports
+group membership. Music Assistant remains responsible for grouping and queue behavior.
+Grant state reads and `media_player.media_pause` (or `media_player.media_stop`)
+for both outputs in Home Control Permissions. Choosing an output without playing
+leaves both queues alone. Update to Home Control Permissions 0.3.12 for group
+metadata and detailed HA-side service error logs. Music commands have a 20-second
+request deadline; timed-out commands are not automatically retried.

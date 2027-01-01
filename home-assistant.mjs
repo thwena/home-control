@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { HttpError, upstream } from './http-client.mjs';
 
 export const haServices = [
@@ -18,17 +19,35 @@ const validMusicUri = value => {
 const playbackToggle = 'media_player.media_play_pause';
 const playing = state => state === 'playing' || state === 'buffering';
 const sensitive = /^(cover|lock|script)\./;
+const stateOf = result => result?.state ?? result;
+const inactive = state => ['idle', 'paused', 'off', 'standby', 'on'].includes(state);
+
+function actionFailure(path, method, code) {
+  const action = path.match(/\/action\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  const subject = action ? action[1] + '.' + action[2] + ' on ' + action[3]
+    : path.includes('/music-playback/') ? 'music playback on ' + path.split('/').at(-1)
+    : path.includes('/music-library/') ? 'Music Assistant library request'
+    : path.includes('/music-shuffle/') ? 'shuffle on ' + path.split('/').at(-1)
+    : method === 'GET' ? 'state request' : 'device command';
+  return code === 'service_execution_failed'
+    ? 'Home Assistant could not complete ' + subject + '. Check Home Assistant logs.'
+    : 'Home Assistant returned HTTP 502 for ' + subject + '. Check Home Assistant logs.';
+}
 
 export function createHomeAssistant(env, demo) {
   const request = demo ? null : upstream(env.HA_URL, env.HOME_CONTROL_HA_INTEGRATION_TOKEN,
     'Home Control Permissions', {
       header: 'X-Home-Control-Token',
+      logPath: true,
+      readErrorCode: true,
+      timeoutMs: (path, method) => method === 'POST' && /\/(music-(playback|library|shuffle)\/|action\/media_player\/)/.test(path) ? 20000 : 4000,
       errors: {
         401: 'Home Assistant rejected the integration credential.',
         404: 'Home Assistant could not find the entity or endpoint.',
         400: 'Home Assistant rejected the requested value.',
         403: 'Home Control Permissions does not allow this entity or action.',
         409: 'The requested setting is unavailable. Refresh and try again.',
+        502: actionFailure,
       },
     });
   const demoStates = new Map([
@@ -38,27 +57,70 @@ export function createHomeAssistant(env, demo) {
   const stateRequests = new Map();
 
   const movingPlayback = new Set();
-  async function playHere(target, other, readState, play) {
-    if (!other || other === target) return play();
-    const pair = [target, other].sort().join(':');
-    if (movingPlayback.has(pair)) throw new HttpError(409, 'Playback is already switching outputs. Try again.');
-    movingPlayback.add(pair);
+  async function freshState(id, readState) {
+    stateRequests.delete(id);
+    return readState({ entity: id });
+  }
+
+  async function waitForInactive(id, readState) {
+    const deadline = Date.now() + 6000;
+    do {
+      const result = await freshState(id, readState);
+      if (inactive(stateOf(result))) return true;
+      if (result?.stateError || ['unknown', 'unavailable'].includes(stateOf(result))) return false;
+      if (Date.now() >= deadline) break;
+      await delay(250);
+    } while (Date.now() < deadline);
+    return false;
+  }
+
+  async function playHere(target, other, readState, play, targetIsGroup = false) {
+    const outputs = [...new Set([target, other].filter(Boolean))];
+    if (outputs.some(id => movingPlayback.has(id))) {
+      throw new HttpError(409, 'Playback is already switching outputs. Try again.');
+    }
+    outputs.forEach(id => movingPlayback.add(id));
     try {
-      stateRequests.delete(other);
-      const result = await readState({ entity: other });
-      const state = result?.state ?? result;
-      if (playing(state) || state === 'paused') {
-        try {
-          await request('/api/home_control/v1/action/media_player/media_stop/' + other, {});
-        } catch (error) {
-          if (error.status === 403) throw new HttpError(403, 'Allow media_player.media_stop on the other output to move playback.');
-          throw error;
+      if (other && other !== target) {
+        const result = await freshState(other, readState);
+        if (result?.stateError || stateOf(result) === 'unknown') {
+          throw new HttpError(409, 'Could not check the other output (' + other + '). ' + (result?.stateError ?? 'Its state is unknown.'));
         }
-        stateRequests.delete(other);
+        if (playing(stateOf(result))) {
+          // An already active group owns playback on its reported members.
+          // Do not pause a member of the group we are about to command.
+          const selected = targetIsGroup ? await freshState(target, readState) : null;
+          if (!(targetIsGroup && playing(stateOf(selected)) && selected?.media?.group_members?.includes(other))) {
+            const controls = result?.media?.controls;
+            const service = !controls || controls.includes('media_pause') ? 'media_pause' : 'media_stop';
+            let commandError;
+            try {
+              try {
+                await request('/api/home_control/v1/action/media_player/' + service + '/' + other, {});
+              } catch (error) {
+                // Existing installations may only have granted Stop. Keep the exact
+                // existing authorization in that case; never bypass a denied service.
+                if (service === 'media_pause' && error.status === 403) {
+                  await request('/api/home_control/v1/action/media_player/media_stop/' + other, {});
+                } else throw error;
+              }
+            } catch (error) {
+              if (error.status === 403) throw new HttpError(403, 'Allow media_player.media_pause or media_player.media_stop on ' + other + ' to move playback.');
+              if (![502, 504].includes(error.status)) throw error;
+              commandError = error;
+            }
+            if (!await waitForInactive(other, readState)) {
+              throw commandError ?? new HttpError(409, 'The other output (' + other + ') is still active or its state could not be confirmed. Playback was not switched.');
+            }
+          }
+        }
       }
       return await play();
     } finally {
-      movingPlayback.delete(pair);
+      outputs.forEach(id => {
+        stateRequests.delete(id);
+        movingPlayback.delete(id);
+      });
     }
   }
 
@@ -105,7 +167,7 @@ export function createHomeAssistant(env, demo) {
         const service = action.service.split('.')[1];
         if (action.service === playbackToggle) {
           return Boolean(state && !['unknown', 'unavailable'].includes(state)
-            && (!result?.media || result.media.controls.includes(playing(state) ? 'media_pause' : 'media_play')));
+            && (!result?.media || result.media.controls?.includes(playing(state) ? 'media_pause' : 'media_play')));
         }
         if (!result?.media?.controls?.includes(service)) return false;
         if (service === 'media_play' && state === 'playing') return false;
@@ -147,12 +209,12 @@ export function createHomeAssistant(env, demo) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.brightness;
     },
-    async library(target, data, other) {
+    async library(target, data, other, targetIsGroup = false) {
       if (!request) throw new HttpError(503, 'Music Assistant library is unavailable.');
       if (data.operation === 'play') {
         if (!validMusicUri(data.uri)) throw new HttpError(400, 'Choose an item from the music library.');
         await playHere(target, other, this.state, () =>
-          request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true }));
+          request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true }), targetIsGroup);
         stateRequests.delete(target);
         return { accepted: true };
       }
@@ -199,32 +261,38 @@ export function createHomeAssistant(env, demo) {
         return;
       }
       if (!request) throw new HttpError(503, 'Home Control Permissions is not configured.');
-      const [domain, configuredService] = action.service.split('.');
-      let service = configuredService;
-      if (action.service === playbackToggle) {
+      try {
+        const [domain, configuredService] = action.service.split('.');
+        let service = configuredService;
+        if (action.service === playbackToggle) {
+          stateRequests.delete(target);
+          const result = await this.state({ entity: target });
+          const state = stateOf(result);
+          if (!state || ['unknown', 'unavailable'].includes(state)) {
+            throw new HttpError(409, result?.stateError ?? 'Playback state is unavailable for ' + target + '.');
+          }
+          service = playing(state) ? 'media_pause' : 'media_play';
+        }
+        if (action.service === 'media_player.shuffle_set') {
+          stateRequests.delete(target);
+          const state = await this.toggleState(card, action);
+          if (state === 'unknown') throw new HttpError(409, 'Shuffle state is unavailable for this player.');
+          await request('/api/home_control/v1/music-shuffle/' + target, { shuffle: state === 'shuffle-off' });
+        } else if (action.service === 'media_player.play_media') {
+          await playHere(target, other, this.state, () => request('/api/home_control/v1/music-playback/' + target, {
+            media_id: action.mediaUri, pre_roll: action.preRoll === true,
+          }), target === card.wholeHouseEntity);
+        } else if (domain === 'media_player' && service === 'media_play') {
+          await playHere(target, other, this.state, () =>
+            request('/api/home_control/v1/action/media_player/media_play/' + target, {}), target === card.wholeHouseEntity);
+        } else if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
+        else if (action.input === 'temperature') {
+          await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
+        } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
+      } finally {
         stateRequests.delete(target);
-        const state = await this.toggleState(card, action);
-        if (state === 'unknown') throw new HttpError(409, 'Playback state is unavailable. Check the player’s state permission.');
-        service = state === 'playing' ? 'media_pause' : 'media_play';
+        if (card.entity) stateRequests.delete(card.entity);
       }
-      if (action.service === 'media_player.shuffle_set') {
-        stateRequests.delete(target);
-        const state = await this.toggleState(card, action);
-        if (state === 'unknown') throw new HttpError(409, 'Shuffle state is unavailable for this player.');
-        await request('/api/home_control/v1/music-shuffle/' + target, { shuffle: state === 'shuffle-off' });
-      } else if (action.service === 'media_player.play_media') {
-        await playHere(target, other, this.state, () => request('/api/home_control/v1/music-playback/' + target, {
-          media_id: action.mediaUri, pre_roll: action.preRoll === true,
-        }));
-      } else if (domain === 'media_player' && service === 'media_play') {
-        await playHere(target, other, this.state, () =>
-          request('/api/home_control/v1/action/media_player/media_play/' + target, {}));
-      } else if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
-      else if (action.input === 'temperature') {
-        await request('/api/home_control/v1/climate-temperature/' + target, setpoint);
-      } else await request('/api/home_control/v1/action/' + domain + '/' + service + '/' + target, {});
-      stateRequests.delete(target);
-      if (card.entity) stateRequests.delete(card.entity);
     },
   };
 }

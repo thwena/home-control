@@ -32,9 +32,22 @@ async function api(path, body, signal) {
   return data;
 }
 
-function notice(text) {
+let noticeSource;
+function notice(text, source = 'general') {
+  noticeSource = text ? source : undefined;
   $('notice').textContent = text;
   $('notice').hidden = !text;
+}
+
+const feedbackTimers = new WeakMap();
+function setFeedback(node, message) {
+  clearTimeout(feedbackTimers.get(node));
+  node.textContent = message;
+  if (message) feedbackTimers.set(node, setTimeout(() => {
+    node.textContent = '';
+    feedbackTimers.delete(node);
+  }, 15000));
+  else feedbackTimers.delete(node);
 }
 
 function stateLabel(card) {
@@ -186,7 +199,7 @@ function showCards(cards) {
     node.append(stateError, feedback);
     const controls = element('div', null, 'buttons');
     const browse = card.musicLibrary !== undefined
-      ? button('Browse music', () => browseMusic(view.room, card), true) : null;
+      ? button('Browse music', () => browseMusic(view.room, card, () => setFeedback(feedback, 'Command sent.')), true) : null;
     const browsePosition = card.musicBrowsePosition ?? 'first';
     if (browse) {
       browse.classList.add('music-browse');
@@ -216,7 +229,7 @@ function showCards(cards) {
         const selected = view.room;
         view.busy = true;
         trigger.disabled = true;
-        feedback.textContent = '';
+        setFeedback(feedback, '');
         try {
           if (action.confirm && !await confirmAction(action.label + ' — ' + card.label + '?', {
             confirmLabel: action.label,
@@ -225,11 +238,11 @@ function showCards(cards) {
           if (selected !== view.room || !trigger.isConnected) return false;
           await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values,
             ...(card.musicOutput ? { musicOutput: card.musicOutput } : {}) });
-          if (selected === view.room) feedback.textContent = 'Command sent.';
+          if (selected === view.room) setFeedback(feedback, 'Command sent.');
           return true;
         } catch (error) {
           if (selected === view.room) {
-            feedback.textContent = error.message;
+            setFeedback(feedback, error.message);
             showError?.(error.message);
           }
           return false;
@@ -306,7 +319,7 @@ function showCards(cards) {
   }));
 }
 
-function browseMusic(room, card) {
+function browseMusic(room, card, onSuccess) {
   const dialog = element('dialog', null, 'white-dialog music-picker');
   dialog.setAttribute('aria-label', 'Browse music');
   const form = element('form', null, 'music-filters');
@@ -340,7 +353,7 @@ function browseMusic(room, card) {
   let playing = false;
   let filter;
   let searchTimer;
-  const selectedRoom = () => dialog.open && view.room === room && musicOutput === output;
+  const selectedRoom = () => dialog.open && view.room === room && (!card.musicOutput || musicOutput === output);
   const load = async page => {
     if (playing) return;
     const current = ++generation;
@@ -352,20 +365,23 @@ function browseMusic(room, card) {
       status.textContent = data.items.length ? '' : 'No matching media.';
       for (const item of data.items) {
         const play = button(item.name, async event => {
-          if (playing || !selectedRoom()) return;
+          if (playing || view.busy || !selectedRoom()) return;
           const trigger = event.currentTarget;
           playing = true;
+          view.busy = true;
           trigger.disabled = true;
           status.textContent = 'Starting playback…';
           try {
             await api(path, { operation: 'play', output, uri: item.uri });
             if (dialog.open) dialog.close();
-            if (view.room === room) void refresh();
+            if (view.room === room) onSuccess?.();
           } catch (error) {
             if (dialog.open) status.textContent = error.message;
           } finally {
             playing = false;
+            view.busy = false;
             trigger.disabled = false;
+            if (view.room === room) void refresh();
           }
         }, true);
         play.setAttribute('aria-label', 'Play ' + item.name);
@@ -542,9 +558,10 @@ async function refresh({ background = false } = {}) {
       void refreshGroceries(room);
     } else if (groceryRoom) resetGroceries();
     showCards(data.cards);
+    if (noticeSource === 'refresh') notice('');
     if (loadRecipes) void recipes();
   } catch (error) {
-    if (generation === view.generation) notice(error.message);
+    if (generation === view.generation) notice(error.message, 'refresh');
   } finally {
     if (generation === view.generation || !view.room) refreshingRoom = false;
   }
