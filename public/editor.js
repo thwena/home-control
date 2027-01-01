@@ -1,3 +1,5 @@
+import { confirmAction } from './confirm.js';
+
 const $ = id => document.getElementById(id);
 let rooms;
 let catalog;
@@ -173,8 +175,10 @@ function renderCard(room, card, index) {
   const display = card.module === 'home-display';
   const integration = choose('Integration', [
     ['home-assistant', 'Home Assistant'], ['home-display', 'Home Display'],
-  ], card.module ?? 'home-assistant', value => {
-    if (card.actions.length && !window.confirm('Switch integration and clear the buttons on this card?')) {
+  ], card.module ?? 'home-assistant', async value => {
+    if (card.actions.length && !await confirmAction('Switch integration and clear the buttons on this card?', {
+      title: 'Switch integration', confirmLabel: 'Switch and clear',
+    })) {
       render();
       return;
     }
@@ -319,7 +323,9 @@ $('editor-form').addEventListener('submit', async event => {
   }
 });
 $('sign-out').addEventListener('click', async () => {
-  if (dirty && !window.confirm('Discard unsaved edits and sign out?')) return;
+  if (dirty && !await confirmAction('Discard unsaved edits and sign out?', {
+    title: 'Sign out', confirmLabel: 'Discard and sign out',
+  })) return;
   try {
     await api('session', 'DELETE');
     dirty = false;
