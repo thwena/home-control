@@ -25,10 +25,12 @@ const inactive = state => ['idle', 'paused', 'off', 'standby', 'on'].includes(st
 function actionFailure(path, method, code) {
   const action = path.match(/\/action\/([^/]+)\/([^/]+)\/([^/]+)$/);
   const subject = action ? action[1] + '.' + action[2] + ' on ' + action[3]
+    : path.includes('/music-exclusive/') ? 'exclusive music playback on ' + path.split('/').at(-1)
     : path.includes('/music-playback/') ? 'music playback on ' + path.split('/').at(-1)
     : path.includes('/music-library/') ? 'Music Assistant library request'
     : path.includes('/music-shuffle/') ? 'shuffle on ' + path.split('/').at(-1)
     : method === 'GET' ? 'state request' : 'device command';
+  if (code === 'exclusive_stop_failed') return 'Could not stop other Music Assistant playback. The selected output was not started. Check Home Assistant logs.';
   return code === 'service_execution_failed'
     ? 'Home Assistant could not complete ' + subject + '. Check Home Assistant logs.'
     : 'Home Assistant returned HTTP 502 for ' + subject + '. Check Home Assistant logs.';
@@ -40,7 +42,7 @@ export function createHomeAssistant(env, demo) {
       header: 'X-Home-Control-Token',
       logPath: true,
       readErrorCode: true,
-      timeoutMs: (path, method) => method === 'POST' && /\/(music-(playback|library|shuffle)\/|action\/media_player\/)/.test(path) ? 20000 : 4000,
+      timeoutMs: (path, method) => path.includes('/music-exclusive/') ? 60000 : method === 'POST' && /\/(music-(playback|library|shuffle)\/|action\/media_player\/)/.test(path) ? 20000 : 4000,
       errors: {
         401: 'Home Assistant rejected the integration credential.',
         404: 'Home Assistant could not find the entity or endpoint.',
@@ -48,6 +50,7 @@ export function createHomeAssistant(env, demo) {
         403: 'Home Control Permissions does not allow this entity or action.',
         409: 'The requested setting is unavailable. Refresh and try again.',
         502: actionFailure,
+        504: 'Home Assistant did not confirm playback in time. Check the player state before retrying.',
       },
     });
   const demoStates = new Map([
@@ -74,7 +77,20 @@ export function createHomeAssistant(env, demo) {
     return false;
   }
 
-  async function playHere(target, other, readState, play, targetIsGroup = false) {
+  async function playHere(target, other, readState, play, targetIsGroup = false, exclusiveBody) {
+    if (exclusiveBody) {
+      try {
+        const result = await request('/api/home_control/v1/music-exclusive/' + target, exclusiveBody);
+        if (result?.accepted === true) return result;
+        if (result?.exclusive !== false) throw new HttpError(502, 'Home Assistant did not confirm exclusive playback.');
+      } catch (error) {
+        // Only the absent endpoint in older integrations permits legacy fallback.
+        // The new broker never returns 404 after attempting a handoff.
+        if (error.status !== 404) throw error;
+      } finally {
+        for (const id of stateRequests.keys()) if (id.startsWith('media_player.')) stateRequests.delete(id);
+      }
+    }
     const outputs = [...new Set([target, other].filter(Boolean))];
     if (outputs.some(id => movingPlayback.has(id))) {
       throw new HttpError(409, 'Playback is already switching outputs. Try again.');
@@ -214,7 +230,8 @@ export function createHomeAssistant(env, demo) {
       if (data.operation === 'play') {
         if (!validMusicUri(data.uri)) throw new HttpError(400, 'Choose an item from the music library.');
         await playHere(target, other, this.state, () =>
-          request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true }), targetIsGroup);
+          request('/api/home_control/v1/music-playback/' + target, { media_id: data.uri, library: true }), targetIsGroup,
+          { operation: 'play', media_id: data.uri, library: true });
         stateRequests.delete(target);
         return { accepted: true };
       }
@@ -281,10 +298,12 @@ export function createHomeAssistant(env, demo) {
         } else if (action.service === 'media_player.play_media') {
           await playHere(target, other, this.state, () => request('/api/home_control/v1/music-playback/' + target, {
             media_id: action.mediaUri, pre_roll: action.preRoll === true,
-          }), target === card.wholeHouseEntity);
+          }), target === card.wholeHouseEntity, {
+            operation: 'play', media_id: action.mediaUri, pre_roll: action.preRoll === true,
+          });
         } else if (domain === 'media_player' && service === 'media_play') {
           await playHere(target, other, this.state, () =>
-            request('/api/home_control/v1/action/media_player/media_play/' + target, {}), target === card.wholeHouseEntity);
+            request('/api/home_control/v1/action/media_player/media_play/' + target, {}), target === card.wholeHouseEntity, { operation: 'resume' });
         } else if (lightColor) await request('/api/home_control/v1/light-color/' + target, lightColor);
         else if (action.input === 'temperature') {
           await request('/api/home_control/v1/climate-temperature/' + target, setpoint);

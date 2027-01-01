@@ -263,3 +263,19 @@ for both outputs in Home Control Permissions. Choosing an output without playing
 leaves both queues alone. Update to Home Control Permissions 0.3.12 for group
 metadata and detailed HA-side service error logs. Music commands have a 20-second
 request deadline; timed-out commands are not automatically retried.
+
+### Exclusive Music Assistant playback (optional)
+
+Update Home Control Permissions to 0.3.13 or later. In HA's integration
+Configure menu, enable **Exclusive Music Assistant playback** once. Home
+Control will then use a serialized broker handoff for resume, favorites and
+library playback. It discovers all enabled MA players in Home Assistant,
+including new speakers, and stops competing active or paused sessions before
+starting the selected destination. No separate list of players is needed.
+The selected destination still needs its usual state/action permissions and
+must be configured on the dashboard to be selectable. Offline or idle players
+are skipped (except a recently started destination whose state may still lag), non-MA devices are not targeted, and competing Home Control Play
+requests are serialized. The 60-second client deadline covers the multi-player
+handoff; a failed or uncertain handoff is not automatically retried. With the
+option disabled or an older broker installed, the original pair behavior
+remains available.
