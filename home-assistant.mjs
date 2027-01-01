@@ -225,6 +225,20 @@ export function createHomeAssistant(env, demo) {
       const state = await this.state({ entity: action.target ?? card.entity });
       return state?.brightness;
     },
+    async handoff(source, target, targetIsGroup = false) {
+      // Use the source's live state, not a stale button label or the selected
+      // member's mirrored group state. Selecting an idle/unknown source does
+      // not initiate music. Only an explicit Play may move the active session.
+      const sourceState = await freshState(source, this.state);
+      if (!playing(stateOf(sourceState))) return { moved: false };
+      const targetState = await freshState(target, this.state);
+      if (!stateOf(targetState) || ['unknown', 'unavailable'].includes(stateOf(targetState))) {
+        throw new HttpError(409, targetState?.stateError ?? 'The selected playback output is unavailable.');
+      }
+      await playHere(target, source, this.state, () =>
+        request('/api/home_control/v1/action/media_player/media_play/' + target, {}), targetIsGroup, { operation: 'resume' });
+      return { moved: true };
+    },
     async library(target, data, other, targetIsGroup = false) {
       if (!request) throw new HttpError(503, 'Music Assistant library is unavailable.');
       if (data.operation === 'play') {

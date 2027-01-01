@@ -568,3 +568,72 @@ test('Kitchen groceries use the configured Mealie list and separate credentials'
   assert.deepEqual((await (await call(groceryPath, undefined, headers)).json()).items, []);
   assert.ok(requests.filter(r => r.url.startsWith('/api/households/')).every(r => r.token === 'Bearer grocery-token'));
 });
+
+test('music dropdown hands active playback to the exact selected output, not a toggle', async t => {
+  const living = 'media_player.living_room';
+  const whole = 'media_player.whole_house';
+  const states = { [living]: 'playing', [whole]: 'playing' };
+  const posts = [];
+  const upstream = await start(t, createServer(async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    const id = req.url.split('/').at(-1);
+    if (req.url.includes('/state/')) {
+      return res.end(JSON.stringify({ state: states[id] ?? 'off', media: { controls: ['media_play', 'media_pause'] } }));
+    }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    posts.push({ path: req.url, body: JSON.parse(body || '{}') });
+    if (req.url.includes('/music-exclusive/')) {
+      states[living] = id === living ? 'playing' : 'idle';
+      states[whole] = id === whole ? 'playing' : 'idle';
+      return res.end('{"accepted":true}');
+    }
+    res.end('{}');
+  }));
+  const setup = structuredClone(config);
+  setup.rooms[0].cards.push({
+    label: 'Music Handoff Test', kind: 'music', entity: living, wholeHouseEntity: whole,
+    actions: [
+      { id: 'music-handoff-toggle', label: 'Play/Pause', service: 'media_player.media_play_pause' },
+      { id: 'music-handoff-other', label: 'Volume up', service: 'media_player.volume_up' },
+    ],
+  });
+  setup.rooms[0].cards.push({
+    label: 'Confirmed Music Test', kind: 'music', entity: living, wholeHouseEntity: whole,
+    actions: [{ id: 'music-handoff-confirmed', label: 'Play', service: 'media_player.media_play', confirm: true }],
+  });
+  const devices = openDevices(':memory:');
+  t.after(() => devices.close());
+  const auth = { cookie: 'hc_device=' + devices.redeem(devices.create('Music browser')) };
+  const call = client(await start(t, createApp(setup, {
+    HOME_CONTROL_PIN: '1234', HA_URL: upstream, HOME_CONTROL_HA_INTEGRATION_TOKEN: 'ha-token',
+  }, devices)));
+  const dashboard = await (await call('/api/office?music=whole-house', undefined, auth)).json();
+  assert.equal(dashboard.cards.find(c => c.label === 'Music Handoff Test').musicHandoff, 'music-handoff-toggle');
+  assert.equal(dashboard.cards.find(c => c.label === 'Confirmed Music Test').musicHandoff, undefined);
+
+  const path = '/api/office/actions/music-handoff-toggle';
+  const toLiving = { handoffFrom: 'whole-house', musicOutput: 'living-room' };
+  const toWhole = { handoffFrom: 'living-room', musicOutput: 'whole-house' };
+  const response = await call(path, toLiving, auth);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { moved: true });
+  assert.deepEqual(posts, [{ path: '/api/home_control/v1/music-exclusive/' + living, body: { operation: 'resume' } }]);
+  assert.deepEqual(await (await call(path, toWhole, auth)).json(), { moved: true });
+  assert.equal(posts.at(-1).path, '/api/home_control/v1/music-exclusive/' + whole);
+
+  // Change the server's actual source state without waiting for the UI cache.
+  states[whole] = 'idle';
+  assert.deepEqual(await (await call(path, toLiving, auth)).json(), { moved: false });
+  assert.equal(posts.length, 2);
+
+  states[whole] = 'playing';
+  states[living] = 'unavailable';
+  assert.equal((await call(path, toLiving, auth)).status, 409);
+  assert.equal(posts.length, 2);
+  assert.equal((await call(path, { handoffFrom: 'whole-house', musicOutput: 'media_player.garage' }, auth)).status, 400);
+  assert.equal((await call('/api/office/actions/music-handoff-other', toLiving, auth)).status, 400);
+  assert.equal((await call('/api/office/actions/music-handoff-confirmed', toLiving, auth)).status, 409);
+  assert.equal((await call(path, toLiving)).status, 401);
+  assert.equal(posts.length, 2);
+});
