@@ -160,3 +160,8 @@ button[data-toggle-state="off"]:hover { background: #414552; }
 }
 .music-card > .buttons > button { min-width: 0; overflow-wrap: anywhere; }
 .music-card .music-browse { grid-column: 1 / -1; }
+
+.confirm-dialog { max-height: calc(100dvh - 2rem); overflow: auto; }
+.confirm-dialog p { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.confirm-dialog .buttons { justify-content: flex-end; }
+.confirm-dialog button { min-height: 48px; overflow-wrap: anywhere; }

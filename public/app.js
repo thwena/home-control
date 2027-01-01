@@ -1,3 +1,5 @@
+import { confirmAction } from './confirm.js';
+
 const $ = id => document.getElementById(id);
 const roomPath = /^\/room\/[a-z0-9][a-z0-9_-]*\/?$/.test(location.pathname) ? location.pathname.replace(/\/$/, '') : '';
 if (roomPath) document.querySelector('.brand').href = roomPath;
@@ -210,12 +212,17 @@ function showCards(cards) {
           : [temperatureField(card, 'low', 'Heat'), temperatureField(card, 'high', 'Cool')];
       }
       const sendAction = async (trigger, values, showError) => {
-        if (view.busy || (action.confirm && !window.confirm(action.label + ' - ' + card.label + '?'))) return false;
+        if (view.busy || !view.room) return false;
         const selected = view.room;
         view.busy = true;
         trigger.disabled = true;
         feedback.textContent = '';
         try {
+          if (action.confirm && !await confirmAction(action.label + ' — ' + card.label + '?', {
+            confirmLabel: action.label,
+          })) return false;
+          // The room or protected card may have disappeared while confirmation was open.
+          if (selected !== view.room || !trigger.isConnected) return false;
           await api(selected.id + '/actions/' + action.id, { confirmed: action.confirm, ...values,
             ...(card.musicOutput ? { musicOutput: card.musicOutput } : {}) });
           if (selected === view.room) feedback.textContent = 'Command sent.';
@@ -420,9 +427,15 @@ const groceryDone = element('details');
 const grocerySummary = element('summary', 'Checked items');
 const groceryChecked = element('div', null, 'grocery-items');
 groceryDone.append(grocerySummary, groceryChecked);
-const groceryClear = button('Clear grocery list', event => {
-  if (groceryWriting || !window.confirm('Remove every item from ' + groceryTitle.textContent + ' in Mealie?')) return;
-  void writeGrocery('clear', { confirmed: true }, event.currentTarget, 'Grocery list cleared.',
+const groceryClear = button('Clear grocery list', async event => {
+  const trigger = event.currentTarget;
+  const room = groceryRoom;
+  const title = groceryTitle.textContent;
+  if (groceryWriting || !room || !await confirmAction('Remove every item from ' + title + ' in Mealie?', {
+    title: 'Clear grocery list', confirmLabel: 'Clear list',
+  })) return;
+  if (room !== groceryRoom || title !== groceryTitle.textContent || trigger.hidden) return;
+  void writeGrocery('clear', { confirmed: true }, trigger, 'Grocery list cleared.',
     'Could not clear the grocery list');
 }, true);
 groceryClear.hidden = true;

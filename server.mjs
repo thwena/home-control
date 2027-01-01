@@ -15,6 +15,7 @@ const assets = new Map([
   ['/editor', ['editor.html', 'text/html']],
   ['/editor.js', ['editor.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/confirm.js', ['confirm.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
 ].map(([path, [file, type]]) => [path, [readFileSync(new URL('public/' + file, import.meta.url)), type]]));
 
